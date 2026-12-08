@@ -185,6 +185,22 @@ function ensureAllTables(db: Database.Database) {
   }
 
   // Ensure extra columns exist on tables that may have been created before these were added
+  // "These two are different books." One row per pair the duplicate check on
+  // Recommendations -> Manage raised and was told is NOT a duplicate. Kept here
+  // rather than in the browser so the answer holds on every device: it used to
+  // live in localStorage, which meant the phone asked again about everything
+  // the laptop had already settled.
+  if (!existing.has('duplicate_decisions')) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS duplicate_decisions (
+        rec_id TEXT NOT NULL,
+        lib_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (rec_id, lib_id)
+      )
+    `);
+  }
+
   const addColumnSafe = (table: string, column: string, type: string) => {
     try {
       const cols = new Set(

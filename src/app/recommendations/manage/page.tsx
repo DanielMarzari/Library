@@ -10,27 +10,50 @@ import { safeCoverUrl } from "@/lib/coverUrl";
 import { canonicalAuthor } from "@/lib/authorAliases";
 import { AppNav } from "@/components/AppNav";
 import { findDuplicates, type DupFinding, type DupItem } from "@/lib/duplicates";
+import { splitSources, hasSource } from "@/lib/sources";
 
 // "Not a duplicate" is remembered per PAIR, not per recommendation. Keyed on
 // the recommendation alone, dismissing one wrong match also silenced every
-// later, correct one for the same book. A new storage key on purpose: the old
-// list was built by answering the previous detector, which was wrong about
-// nine pairs in ten, and those answers say nothing about these pairs.
+// later, correct one for the same book.
+//
+// The answers live on the server (duplicate_decisions), so they hold on every
+// device. They used to live in this browser's localStorage; anything still
+// there is sent up once and then read from the server like the rest.
 const DISMISSED_PAIRS_KEY = "library-dismissed-dupe-pairs";
 const pairKey = (f: { rec: { id: string }; lib: { id: string } }) => `${f.rec.id}|${f.lib.id}`;
-function loadDismissedPairs(): Set<string> {
+function loadLocalDismissedPairs(): Set<string> {
   try {
     const raw = localStorage.getItem(DISMISSED_PAIRS_KEY);
     const arr: unknown = raw ? JSON.parse(raw) : [];
     return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : []);
   } catch { return new Set(); }
 }
-function saveDismissedPair(key: string) {
+async function loadDismissedPairs(): Promise<Set<string>> {
+  const local = loadLocalDismissedPairs();
   try {
-    const all = loadDismissedPairs();
-    all.add(key);
-    localStorage.setItem(DISMISSED_PAIRS_KEY, JSON.stringify([...all]));
-  } catch { /* storage unavailable: the pair will simply be asked about again */ }
+    const server = new Set((await api.duplicateDecisions.list()).map(d => `${d.rec_id}|${d.lib_id}`));
+    const unsent = [...local].filter(k => !server.has(k));
+    if (unsent.length > 0) {
+      await api.duplicateDecisions.keepBoth(unsent.map(k => { const [rec_id, lib_id] = k.split("|"); return { rec_id, lib_id }; }));
+    }
+    try { localStorage.removeItem(DISMISSED_PAIRS_KEY); } catch { /* nothing to clear */ }
+    return new Set([...server, ...local]);
+  } catch {
+    // Server unreachable: fall back to what this browser remembers.
+    return local;
+  }
+}
+async function saveDismissedPair(f: { rec: { id: string }; lib: { id: string } }) {
+  try {
+    await api.duplicateDecisions.keepBoth([{ rec_id: f.rec.id, lib_id: f.lib.id }]);
+  } catch {
+    // Keep the answer locally; it is sent up the next time the page loads.
+    try {
+      const all = loadLocalDismissedPairs();
+      all.add(pairKey(f));
+      localStorage.setItem(DISMISSED_PAIRS_KEY, JSON.stringify([...all]));
+    } catch { /* storage unavailable: the pair will simply be asked about again */ }
+  }
 }
 
 interface Recommendation {
@@ -412,7 +435,7 @@ export default function RecommendationsPage() {
         // agree or the authors agree AND it is the same title — see there
         // for why sharing an author and a few title words is not evidence.
         const findings = findDuplicates<Recommendation, DupItem>(allRecsData, books || []);
-        const dismissed = loadDismissedPairs();
+        const dismissed = await loadDismissedPairs();
         setPossibleDupes(findings.filter(f => !dismissed.has(pairKey(f))));
 
         setAllRecs(allRecsData);
@@ -436,8 +459,8 @@ export default function RecommendationsPage() {
 
   // Stats calculations (owned books are already removed from allRecs)
   const stats = useMemo(() => {
-    const timRecs = allRecs.filter(r => r.recommended_by === "Tim Mackie (BibleProject)" || r.recommended_by === "Tim Mackie");
-    const otherRecs = allRecs.filter(r => r.recommended_by !== "Tim Mackie (BibleProject)" && r.recommended_by !== "Tim Mackie");
+    const timRecs = allRecs.filter(r => hasSource(r.recommended_by, "Tim Mackie"));
+    const otherRecs = allRecs.filter(r => !hasSource(r.recommended_by, "Tim Mackie"));
 
     return {
       total: allRecs.length,
@@ -672,7 +695,8 @@ export default function RecommendationsPage() {
 
   const allSources = useMemo(() => {
     const counts: Record<string, number> = {};
-    recommendations.forEach(r => { if (r.recommended_by) counts[r.recommended_by] = (counts[r.recommended_by] || 0) + 1; });
+    // A record on two lists counts once under each.
+    recommendations.forEach(r => { for (const src of splitSources(r.recommended_by)) counts[src] = (counts[src] || 0) + 1; });
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
   }, [recommendations]);
 
@@ -730,8 +754,9 @@ export default function RecommendationsPage() {
       const tags = getRecTags(rec);
       if (filterTopic && !tags.includes(filterTopic)) return false;
       if (excludeTopic && tags.includes(excludeTopic)) return false;
-      if (filterSource && rec.recommended_by !== filterSource) return false;
-      if (excludeSource && rec.recommended_by === excludeSource) return false;
+      const recSources = splitSources(rec.recommended_by);
+      if (filterSource && !recSources.includes(filterSource)) return false;
+      if (excludeSource && recSources.includes(excludeSource)) return false;
       if (searchFilter) {
         const q = searchFilter.toLowerCase();
         // Include each author's canonical form so a search for "N.T. Wright"
@@ -1544,7 +1569,7 @@ export default function RecommendationsPage() {
                   <span className="font-bold">{possibleDupes.length}</span> recommendation{possibleDupes.length !== 1 ? "s" : ""} you may already own
                 </p>
                 <p className="text-[11px] text-amber-600/70 mt-0.5">
-                  ✓ removes the recommendation — your library copy is never touched. ✕ keeps it and stops asking.
+                  ✓ same book: removes the recommendation — your library copy is never touched. ✕ different books: keeps both and stops asking.
                 </p>
               </div>
               <button
@@ -1577,7 +1602,9 @@ export default function RecommendationsPage() {
                                 onClick={async () => {
                                   // Confirmed duplicate — remove from recommendations
                                   try {
-                                    await api.recommendations.delete(f.rec.id);
+                                    // ownedAs: goals that listed the
+                                    // recommendation now list the library copy.
+                                    await api.recommendations.delete(f.rec.id, { ownedAs: f.lib.id });
                                     setRecommendations(prev => prev.filter(r => r.id !== f.rec.id));
                                     setAllRecs(prev => prev.filter(r => r.id !== f.rec.id));
                                     drop();
@@ -1594,7 +1621,7 @@ export default function RecommendationsPage() {
                                   // Not a duplicate — remember this PAIR, so the
                                   // recommendation can still be matched to a
                                   // different library book later.
-                                  saveDismissedPair(key);
+                                  void saveDismissedPair(f);
                                   drop();
                                 }}
                                 className="w-6 h-6 rounded-full bg-red-500/20 text-red-500 hover:bg-red-500/30 flex items-center justify-center font-bold transition-colors"

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { findDuplicates, matchDuplicate } from '@/lib/duplicates';
 import { getDb } from '@/lib/db';
 import { observedPace, hoursLeft } from '@/lib/readingPace';
 
@@ -20,15 +21,6 @@ const RECENT_DAYS = 7;
 const HERO_CHEAP_PAGES = 100;
 
 const DAY = 86400000;
-
-/** lowercase, drop subtitle, drop trailing parens — for owned/duplicate checks. */
-function normTitle(t: string): string {
-  let s = (t || '').toLowerCase();
-  const colon = s.indexOf(':');
-  if (colon > 0) s = s.slice(0, colon);
-  s = s.replace(/\s*\([^)]*\)\s*$/g, '');
-  return s.replace(/[^a-z0-9]+/g, ' ').trim();
-}
 
 export async function GET(request: Request) {
   try {
@@ -233,7 +225,7 @@ export async function GET(request: Request) {
 
     // ---- §5 buy next ------------------------------------------------------
     const recRows = db.prepare(`
-      SELECT id, title, author, topic, starred, lowest_price, thriftbooks_price, amazon_price
+      SELECT id, title, author, isbn, topic, starred, lowest_price, thriftbooks_price, amazon_price
       FROM recommendations WHERE COALESCE(item_type,'book') = 'book'
     `).all() as Array<any>;
 
@@ -247,19 +239,34 @@ export async function GET(request: Request) {
       return ps.length ? Math.min(...ps) : null;
     };
 
-    const ownedTitles = new Set(
-      (db.prepare(`SELECT title FROM books WHERE COALESCE(item_type,'book')='book'`).all() as Array<{ title: string }>)
-        .map(b => normTitle(b.title))
+    // "Already on the shelf" means the same BOOK, not the same title: the
+    // check used to compare titles alone, so owning Sternberg's Poetics of
+    // Biblical Narrative hid Funk's. lib/duplicates wants the authors (or the
+    // ISBN) to agree as well.
+    const libraryBooks = db.prepare(
+      `SELECT id, title, author, isbn, item_type FROM books WHERE COALESCE(item_type,'book')='book'`
+    ).all() as Array<{ id: string; title: string; author: string | null; isbn: string | null; item_type: string | null }>;
+
+    const starredPriced = recRows
+      .filter(r => r.starred === 1)
+      .map(r => ({ ...r, price: priceOf(r) }))
+      .filter(r => r.price !== null);
+    const ownedRecIds = new Set(
+      findDuplicates(starredPriced, libraryBooks)
+        .filter(f => f.match.confidence === 'same')
+        .map(f => f.rec.id)
     );
 
-    const seenTitles = new Set<string>();
-    const starred = recRows
-      .filter(r => r.starred === 1)
-      .map(r => ({ ...r, price: priceOf(r), norm: normTitle(r.title) }))
-      .filter(r => r.price !== null && !ownedTitles.has(r.norm))
-      .sort((a, b) => a.price! - b.price! || a.title.localeCompare(b.title))
-      .filter(r => { if (seenTitles.has(r.norm)) return false; seenTitles.add(r.norm); return true; })
-      .slice(0, 3)
+    const picked: typeof starredPriced = [];
+    for (const r of starredPriced
+      .filter(r => !ownedRecIds.has(r.id))
+      .sort((a, b) => a.price! - b.price! || a.title.localeCompare(b.title))) {
+      // Two recommendations for one book take one slot, not two.
+      if (picked.some(k => matchDuplicate(r, k)?.confidence === 'same')) continue;
+      picked.push(r);
+      if (picked.length >= 3) break;
+    }
+    const starred = picked
       .map(r => ({ id: r.id, title: r.title, author: r.author, price: r.price }));
 
     // Goals with nothing readable on the shelf at all.

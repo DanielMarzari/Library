@@ -23,6 +23,8 @@
  * that's what the price filter is for.
  */
 
+import { matchDuplicate } from './duplicates';
+
 export interface ScoreSignal {
   /** Human-readable, shown in the UI. */
   label: string;
@@ -115,8 +117,12 @@ export interface Affinity {
   authors: Map<string, { read: number; paused: number; ratingSum: number; ratingN: number; favorite: number; owned: number }>;
   /** topic -> weight, positive from finished/liked books, negative from abandoned ones */
   topics: Map<string, number>;
-  /** title tokens of books already owned, to spot near-duplicates */
-  ownedTitles: Set<string>;
+  /**
+   * Books already owned, by lower-cased title. A shared title is only a lead:
+   * `scoreRec` still asks lib/duplicates whether the authors agree, because
+   * "The Poetics of Biblical Narrative" is both Sternberg's book and Funk's.
+   */
+  ownedTitles: Map<string, Array<{ id: string; title: string; author: string | null }>>;
   /** IDF below this means the token is on >5% of the shelf: a corpus stopword. */
   stopwordIdf: number;
   /**
@@ -142,7 +148,7 @@ export interface Affinity {
 export function buildAffinity(books: LibBook[], corpus: Array<{ title: string; topic?: string | null }> = []): Affinity {
   const authors: Affinity['authors'] = new Map();
   const topics = new Map<string, number>();
-  const ownedTitles = new Set<string>();
+  const ownedTitles: Affinity['ownedTitles'] = new Map();
 
   // Document frequency over whatever we're ranking (falling back to the
   // library itself when no corpus is supplied, e.g. in tests).
@@ -170,7 +176,12 @@ export function buildAffinity(books: LibBook[], corpus: Array<{ title: string; t
       authors.set(ak, a);
     }
 
-    for (const t of b.title ? [b.title] : []) ownedTitles.add(t.toLowerCase().trim());
+    if (b.title) {
+      const tk = b.title.toLowerCase().trim();
+      const list = ownedTitles.get(tk) ?? [];
+      list.push({ id: b.id, title: b.title, author: b.author });
+      ownedTitles.set(tk, list);
+    }
 
     // A topic's weight is the sum of what this reader's behaviour says about
     // the books carrying it. Finishing is worth more than owning; abandoning
@@ -343,7 +354,13 @@ export function scoreRec(
   // Exact duplicates were removed long ago; what's left are near-misses, and a
   // recommendation to buy a book off your own shelf is worse than useless.
   const tl = (rec.title || '').toLowerCase().trim();
-  if (tl && aff.ownedTitles.has(tl)) add('Looks like one already on your shelf', W.MAYBE_OWNED);
+  // Same title is not enough: two commentaries called "Acts" by different
+  // people are two books, and marking one down for the other buries a book
+  // worth buying. The author has to agree as well.
+  const sameTitle = tl ? aff.ownedTitles.get(tl) : undefined;
+  if (sameTitle?.some(b => matchDuplicate({ id: rec.id, title: rec.title, author: rec.author }, b))) {
+    add('Looks like one already on your shelf', W.MAYBE_OWNED);
+  }
 
   const score = signals.reduce((n, s) => n + s.points, 0);
   return { id: rec.id, score: Math.round(score * 10) / 10, signals };

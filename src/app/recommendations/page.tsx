@@ -12,6 +12,7 @@ import { api } from "@/lib/api-client";
 import { safeCoverUrl } from "@/lib/coverUrl";
 import { AppNav } from "@/components/AppNav";
 import { GoalChips } from "@/components/GoalChips";
+import { splitSources, sourceKey, hasSource } from "@/lib/sources";
 
 // Build a search URL to a bookstore. Prefer ISBN when available; fall back to
 // title + author. sortby=17 = "Lowest Total Price" on AbeBooks.
@@ -72,20 +73,8 @@ function scoreReasons(r: Rec): Array<{ label: string; points: number }> {
   } catch { return []; }
 }
 
-// The same person is recorded under several spellings — "Tim Mackie" has 60
-// recommendations and "Tim Mackie (BibleProject)" has 1,527. Exact matching
-// meant picking either one hid the rest. Compare on the name with any
-// parenthetical qualifier stripped, so the variants collapse together.
-function sourceKey(s?: string | null): string {
-  return (s || "")
-    .toLowerCase()
-    .replace(/\s*\([^)]*\)/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-function sourceMatches(recSource: string | undefined, filter: string): boolean {
-  return sourceKey(recSource) === sourceKey(filter);
-}
+// Source matching lives in lib/sources: it folds name variants ("Tim Mackie" /
+// "Tim Mackie (BibleProject)") and understands a record with two sources.
 
 interface Rec {
   id: string;
@@ -236,12 +225,14 @@ export default function RecommendationsPage() {
   const sources = useMemo(() => {
     const byKey: Record<string, { label: string; n: number }> = {};
     recs.forEach(r => {
-      if (!r.recommended_by) return;
-      const key = sourceKey(r.recommended_by);
-      if (!key) return;
-      const entry = (byKey[key] ||= { label: r.recommended_by, n: 0 });
-      entry.n++;
-      if (r.recommended_by.length > entry.label.length) entry.label = r.recommended_by;
+      // A record on two lists counts once under each.
+      for (const src of splitSources(r.recommended_by)) {
+        const key = sourceKey(src);
+        if (!key) continue;
+        const entry = (byKey[key] ||= { label: src, n: 0 });
+        entry.n++;
+        if (src.length > entry.label.length) entry.label = src;
+      }
     });
     return Object.values(byKey)
       .map(e => [e.label, e.n] as [string, number])
@@ -255,7 +246,7 @@ export default function RecommendationsPage() {
       if (kind !== "all" && (r.item_type || "book") !== kind) return false;
       if (filterGoal && !(recGoalIds[r.id] || []).includes(filterGoal)) return false;
       if (filterTopic && r.topic !== filterTopic) return false;
-      if (filterSource && !sourceMatches(r.recommended_by, filterSource)) return false;
+      if (filterSource && !hasSource(r.recommended_by, filterSource)) return false;
       if (maxPrice != null) {
         const c = priceAt(r, priceStore);
         // A book with no known price at the chosen store can't be shown to be
@@ -299,7 +290,9 @@ export default function RecommendationsPage() {
     const key = groupBy === "topic" ? "topic" : "recommended_by";
     const groups: Record<string, Rec[]> = {};
     paginated.forEach(r => {
-      const k = (r as any)[key] || "(unspecified)";
+      // Grouped by source, a record with two sources sits under its first.
+      const raw = (r as any)[key] as string | undefined;
+      const k = (key === "recommended_by" ? splitSources(raw)[0] : raw) || "(unspecified)";
       groups[k] = groups[k] || [];
       groups[k].push(r);
     });

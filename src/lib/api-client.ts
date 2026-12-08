@@ -218,7 +218,13 @@ export const api = {
       fetchJson<Recommendation>('/api/recommendations', { method: 'POST', body: data }),
     update: (id: string, data: Partial<Recommendation>) =>
       fetchJson<Recommendation>(`/api/recommendations/${id}`, { method: 'PUT', body: data }),
-    delete: (id: string) => deleteJson(`/api/recommendations/${id}`),
+    /**
+     * Remove a recommendation. Pass `ownedAs` (a library book id) when it is
+     * being removed because that book is already on the shelf: any learning
+     * goal that listed the recommendation then lists the book instead.
+     */
+    delete: (id: string, opts?: { ownedAs?: string }) =>
+      deleteJson(`/api/recommendations/${id}${opts?.ownedAs ? `?owned_as=${encodeURIComponent(opts.ownedAs)}` : ''}`),
     /** Recompute every score from the current library. Cheap: no network, just arithmetic. */
     rescore: () => fetchJson<{
       scored: number; scoredAt: string; booksConsidered: number; goalsConsidered: number;
@@ -316,6 +322,13 @@ export const api = {
     create: (data: Partial<ReadingUpdate>) =>
       fetchJson<ReadingUpdate>('/api/reading-updates', { method: 'POST', body: data }),
     delete: (id: string) => deleteJson(`/api/reading-updates/${id}`),
+  },
+
+  /** Pairs the duplicate check was told are different books. */
+  duplicateDecisions: {
+    list: () => fetchJson<Array<{ rec_id: string; lib_id: string }>>('/api/duplicate-decisions'),
+    keepBoth: (pairs: Array<{ rec_id: string; lib_id: string }>) =>
+      fetchJson<{ saved: number }>('/api/duplicate-decisions', { method: 'POST', body: { pairs } }),
   },
 
   lending: {
