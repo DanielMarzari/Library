@@ -9,6 +9,29 @@ import Link from "next/link";
 import { safeCoverUrl } from "@/lib/coverUrl";
 import { canonicalAuthor } from "@/lib/authorAliases";
 import { AppNav } from "@/components/AppNav";
+import { findDuplicates, type DupFinding, type DupItem } from "@/lib/duplicates";
+
+// "Not a duplicate" is remembered per PAIR, not per recommendation. Keyed on
+// the recommendation alone, dismissing one wrong match also silenced every
+// later, correct one for the same book. A new storage key on purpose: the old
+// list was built by answering the previous detector, which was wrong about
+// nine pairs in ten, and those answers say nothing about these pairs.
+const DISMISSED_PAIRS_KEY = "library-dismissed-dupe-pairs";
+const pairKey = (f: { rec: { id: string }; lib: { id: string } }) => `${f.rec.id}|${f.lib.id}`;
+function loadDismissedPairs(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DISMISSED_PAIRS_KEY);
+    const arr: unknown = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : []);
+  } catch { return new Set(); }
+}
+function saveDismissedPair(key: string) {
+  try {
+    const all = loadDismissedPairs();
+    all.add(key);
+    localStorage.setItem(DISMISSED_PAIRS_KEY, JSON.stringify([...all]));
+  } catch { /* storage unavailable: the pair will simply be asked about again */ }
+}
 
 interface Recommendation {
   id: string;
@@ -353,17 +376,9 @@ export default function RecommendationsPage() {
   const [priceProgress, setPriceProgress] = useState({ done: 0, total: 0 });
   const [fetchingCovers, setFetchingCovers] = useState(false);
   const [coverProgress, setCoverProgress] = useState({ done: 0, total: 0, hits: 0 });
-  const [possibleDupes, setPossibleDupes] = useState<Array<{ rec: Recommendation; libraryMatch: string }>>([]);
+  const [possibleDupes, setPossibleDupes] = useState<Array<DupFinding<Recommendation, DupItem>>>([]);
   const [showDupes, setShowDupes] = useState(true);
-  const [dismissedDupeIds, setDismissedDupeIds] = useState<Set<string>>(() => {
-    try {
-      const saved = localStorage.getItem("library-dismissed-dupes");
-      return saved ? new Set(JSON.parse(saved)) : new Set();
-    } catch { return new Set(); }
-  });
   const PAGE_SIZE = 60;
-
-  const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "").substring(0, 40);
 
   // Load recommendations and library titles, auto-removing owned books
   useEffect(() => {
@@ -378,9 +393,6 @@ export default function RecommendationsPage() {
         // Load library books
         const books = await api.books.list();
 
-        const normalizedBookTitles = new Set(
-          (books || []).map((b) => normalize(b.title))
-        );
         const existingTitles = new Set(
           (books || []).map((b) => b.title.toLowerCase())
         );
@@ -391,110 +403,17 @@ export default function RecommendationsPage() {
         (books || []).forEach(b => { bookMap[b.id] = b.title; });
         setBookIdMap(bookMap);
 
-        // Recommendations whose normalized title matches a book already owned.
-        // These used to be HARD-DELETED right here on every page load: no
-        // confirmation, no undo, no record of what went. That is far too much
-        // trust for the evidence — `normalize` truncates to 40 characters and
-        // compares titles only, with no author check, so two unrelated books
-        // sharing a title prefix collapse into one ("Prayer", "Ruth", "Job"
-        // each have five distinct authors in this library). They now feed the
-        // same review list the fuzzy matcher uses, where each one is confirmed
-        // individually.
-        const exactTitleMatches = allRecsData.filter((r) =>
-          normalizedBookTitles.has(normalize(r.title))
-        );
-
-        // Detect fuzzy matches: similar author + overlapping title words
-        const authorLastName = (a: string) => {
-          const parts = a.toLowerCase().replace(/[^a-z\s]/g, "").trim().split(/\s+/);
-          return parts[parts.length - 1] || "";
-        };
-        const authorKeys = (a: string): string[] => {
-          // Return multiple keys: full normalized name + last name only
-          const full = a.toLowerCase().replace(/[^a-z]/g, "");
-          const last = authorLastName(a);
-          return last ? [full, last] : [full];
-        };
-        const titleWords = (t: string) => new Set(
-          t.toLowerCase()
-            .replace(/\s*[:]\s*.*/g, "")  // strip subtitle for matching
-            .replace(/[^a-z0-9\s]/g, "")
-            .split(/\s+/)
-            .filter(w => w.length > 2)
-        );
-        // Index library books by all author keys
-        const libraryByKey: Record<string, Array<{ title: string; fullTitle: string; words: Set<string>; author: string }>> = {};
-        (books || []).forEach((b) => {
-          if (!b.author) return;
-          const keys = authorKeys(b.author);
-          const entry = { title: b.title, fullTitle: b.title, words: titleWords(b.title), author: b.author };
-          keys.forEach(k => {
-            if (!k) return;
-            if (!libraryByKey[k]) libraryByKey[k] = [];
-            libraryByKey[k].push(entry);
-          });
-        });
-
-        const fuzzyMatches: Array<{ rec: Recommendation; libraryMatch: string }> = [];
-        const fuzzyMatchedIds = new Set<string>();
-        allRecsData.forEach((r) => {
-          if (!r.author) return;
-          // Try all author key variants to find matches
-          const recKeys = authorKeys(r.author);
-          let candidates: typeof libraryByKey[string] = [];
-          for (const k of recKeys) {
-            if (libraryByKey[k]) candidates = [...candidates, ...libraryByKey[k]];
-          }
-          if (candidates.length === 0) return;
-
-          // Dedupe candidates by title
-          const seen = new Set<string>();
-          candidates = candidates.filter(c => {
-            if (seen.has(c.title)) return false;
-            seen.add(c.title);
-            return true;
-          });
-
-          const recWords = titleWords(r.title);
-          if (recWords.size === 0) return;
-
-          for (const lib of candidates) {
-            let overlap = 0;
-            recWords.forEach(w => { if (lib.words.has(w)) overlap++; });
-            const smaller = Math.min(recWords.size, lib.words.size);
-            const overlapPct = smaller > 0 ? overlap / smaller : 0;
-            // Substring check (handles "Generous Justice" ⊂ "Generous Justice: How God's...")
-            const recTitleClean = r.title.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
-            const libTitleClean = lib.title.toLowerCase().replace(/[^a-z0-9\s]/g, "").trim();
-            const isSubstring = (recTitleClean.length >= 8 && libTitleClean.includes(recTitleClean)) ||
-                                (libTitleClean.length >= 8 && recTitleClean.includes(libTitleClean));
-            // Require: substring match of 8+ chars, OR ≥60% word overlap with at least 2 overlapping words
-            if (isSubstring || (overlapPct >= 0.6 && overlap >= 2)) {
-              if (!fuzzyMatchedIds.has(r.id)) {
-                fuzzyMatches.push({ rec: r, libraryMatch: `${lib.title} by ${lib.author}` });
-                fuzzyMatchedIds.add(r.id);
-              }
-              break;
-            }
-          }
-        });
-        // Fold in the exact-title matches that used to be auto-deleted, so they
-        // get reviewed rather than silently removed. The fuzzy pass is the more
-        // reliable signal (it checks author), so anything it already caught
-        // keeps its richer libraryMatch label.
-        for (const rec of exactTitleMatches) {
-          if (fuzzyMatchedIds.has(rec.id)) continue;
-          const lib = (books || []).find((b) => normalize(b.title) === normalize(rec.title));
-          fuzzyMatches.push({
-            rec,
-            libraryMatch: lib ? `${lib.title}${lib.author ? ` by ${lib.author}` : ""}` : "a book in your library",
-          });
-          fuzzyMatchedIds.add(rec.id);
-        }
-
-        // Filter out previously dismissed duplicates
-        const savedDismissed = (() => { try { const s = localStorage.getItem("library-dismissed-dupes"); return s ? new Set(JSON.parse(s)) : new Set(); } catch { return new Set(); } })();
-        setPossibleDupes(fuzzyMatches.filter(m => !savedDismissed.has(m.rec.id)));
+        // Recommendations that are already in the library.
+        //
+        // This is a review list, never an action: matches used to be
+        // hard-deleted right here on every page load, on the strength of a
+        // title prefix alone. The matching itself now lives in
+        // lib/duplicates, which only raises a pair when the identifiers
+        // agree or the authors agree AND it is the same title — see there
+        // for why sharing an author and a few title words is not evidence.
+        const findings = findDuplicates<Recommendation, DupItem>(allRecsData, books || []);
+        const dismissed = loadDismissedPairs();
+        setPossibleDupes(findings.filter(f => !dismissed.has(pairKey(f))));
 
         setAllRecs(allRecsData);
         setRecommendations(allRecsData);
@@ -1616,13 +1535,18 @@ export default function RecommendationsPage() {
           </div>
         </div>
 
-        {/* Possible Duplicates Alert */}
+        {/* Recommendations already in the library */}
         {possibleDupes.length > 0 && showDupes && (
           <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4 mb-4">
-            <div className="flex items-start justify-between mb-2">
-              <p className="text-sm font-medium text-amber-600">
-                <span className="font-bold">{possibleDupes.length}</span> possible duplicate{possibleDupes.length !== 1 ? "s" : ""} detected
-              </p>
+            <div className="flex items-start justify-between mb-3">
+              <div>
+                <p className="text-sm font-medium text-amber-600">
+                  <span className="font-bold">{possibleDupes.length}</span> recommendation{possibleDupes.length !== 1 ? "s" : ""} you may already own
+                </p>
+                <p className="text-[11px] text-amber-600/70 mt-0.5">
+                  ✓ removes the recommendation — your library copy is never touched. ✕ keeps it and stops asking.
+                </p>
+              </div>
               <button
                 onClick={() => setShowDupes(false)}
                 className="flex-shrink-0 text-amber-600 hover:text-amber-700 ml-2 text-xs"
@@ -1630,43 +1554,81 @@ export default function RecommendationsPage() {
                 hide
               </button>
             </div>
-            <div className="space-y-1.5 max-h-60 overflow-y-auto">
-              {possibleDupes.map(({ rec, libraryMatch }, idx) => (
-                <div key={idx} className="flex items-center gap-2 text-xs">
-                  <button
-                    onClick={async () => {
-                      // Confirmed duplicate — remove from recommendations
-                      try {
-                        await api.recommendations.delete(rec.id);
-                        setRecommendations(prev => prev.filter(r => r.id !== rec.id));
-                        setAllRecs(prev => prev.filter(r => r.id !== rec.id));
-                        setPossibleDupes(prev => prev.filter((_, i) => i !== idx));
-                      } catch {}
-                    }}
-                    className="flex-shrink-0 w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30 flex items-center justify-center font-bold transition-colors"
-                    title="Yes, it's a duplicate — remove it"
-                  >
-                    ✓
-                  </button>
-                  <button
-                    onClick={() => {
-                      // Not a duplicate — dismiss this match and persist
-                      const newDismissed = new Set(dismissedDupeIds);
-                      newDismissed.add(rec.id);
-                      setDismissedDupeIds(newDismissed);
-                      try { localStorage.setItem("library-dismissed-dupes", JSON.stringify([...newDismissed])); } catch {}
-                      setPossibleDupes(prev => prev.filter((_, i) => i !== idx));
-                    }}
-                    className="flex-shrink-0 w-6 h-6 rounded-full bg-red-500/20 text-red-500 hover:bg-red-500/30 flex items-center justify-center font-bold transition-colors"
-                    title="Not a duplicate — keep it"
-                  >
-                    ✕
-                  </button>
-                  <span className="text-amber-600">
-                    <strong>{rec.title}</strong> <span className="text-amber-600/60">→</span> <strong>{libraryMatch}</strong>
-                  </span>
-                </div>
-              ))}
+            <div className="space-y-4 max-h-96 overflow-y-auto">
+              {([
+                { tier: "same" as const, label: "Same book" },
+                { tier: "probable" as const, label: "Possibly the same — check these" },
+              ]).map(({ tier, label }) => {
+                const group = possibleDupes.filter(f => f.match.confidence === tier);
+                if (group.length === 0) return null;
+                return (
+                  <div key={tier}>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-600/80 mb-1.5">
+                      {label} · {group.length}
+                    </p>
+                    <div className="space-y-2">
+                      {group.map((f) => {
+                        const key = pairKey(f);
+                        const drop = () => setPossibleDupes(prev => prev.filter(x => pairKey(x) !== key));
+                        return (
+                          <div key={key} className="flex items-start gap-2 text-xs bg-background/40 rounded-md p-2">
+                            <div className="flex gap-1.5 flex-shrink-0 pt-0.5">
+                              <button
+                                onClick={async () => {
+                                  // Confirmed duplicate — remove from recommendations
+                                  try {
+                                    await api.recommendations.delete(f.rec.id);
+                                    setRecommendations(prev => prev.filter(r => r.id !== f.rec.id));
+                                    setAllRecs(prev => prev.filter(r => r.id !== f.rec.id));
+                                    drop();
+                                  } catch {}
+                                }}
+                                className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30 flex items-center justify-center font-bold transition-colors"
+                                title="Same book — remove the recommendation"
+                                aria-label={`Remove the recommendation ${f.rec.title}`}
+                              >
+                                ✓
+                              </button>
+                              <button
+                                onClick={() => {
+                                  // Not a duplicate — remember this PAIR, so the
+                                  // recommendation can still be matched to a
+                                  // different library book later.
+                                  saveDismissedPair(key);
+                                  drop();
+                                }}
+                                className="w-6 h-6 rounded-full bg-red-500/20 text-red-500 hover:bg-red-500/30 flex items-center justify-center font-bold transition-colors"
+                                title="Different books — keep the recommendation"
+                                aria-label={`Keep the recommendation ${f.rec.title}`}
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            {/* Both records in full, author included on each
+                                side: a title set against a title-and-author
+                                can't be judged. */}
+                            <div className="min-w-0 flex-1">
+                              <div className="grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-0.5">
+                                <span className="text-[10px] uppercase tracking-wider text-amber-600/60 pt-px">Wanted</span>
+                                <span className="min-w-0">
+                                  <strong className="text-foreground">{f.rec.title}</strong>
+                                  <span className="text-muted"> — {f.rec.author || "no author recorded"}</span>
+                                </span>
+                                <span className="text-[10px] uppercase tracking-wider text-amber-600/60 pt-px">In library</span>
+                                <span className="min-w-0">
+                                  <strong className="text-foreground">{f.lib.title}</strong>
+                                  <span className="text-muted"> — {f.lib.author || "no author recorded"}</span>
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-amber-600 mt-1">{f.match.reason}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
