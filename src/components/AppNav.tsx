@@ -82,6 +82,7 @@ export function AppNav({ extras }: { extras?: React.ReactNode }) {
           {item("/next", "What next")}
           {item("/finish", "Finish")}
           {item("/stats", "Stats")}
+          {item("/insights", "Insights")}
           {item("/goals", "Goals")}
           {item("/reading-list", "Reading List")}
           <Link

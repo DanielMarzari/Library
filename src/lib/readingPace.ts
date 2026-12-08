@@ -1,4 +1,4 @@
-import { Density, ReadingUpdate } from "@/types/book";
+import type { Density } from "@/types/book";
 
 /**
  * Reading pace, derived from the gaps between consecutive log entries.

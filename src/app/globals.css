@@ -14,6 +14,10 @@
   --heat-2: #34d399;
   --heat-3: #059669;
   --heat-4: #065f46;
+  /* Charts: one accent for the thing being shown, one grey for its context. */
+  --viz: #059669;
+  --viz-dim: #a1a1aa;
+  --viz-grid: #e4e4e7;
 }
 
 /* Dark theme — system preference */
@@ -32,6 +36,9 @@
     --heat-2: #059669;
     --heat-3: #10b981;
     --heat-4: #34d399;
+    --viz: #10b981;
+    --viz-dim: #71717a;
+    --viz-grid: #27272a;
   }
 }
 
@@ -50,6 +57,9 @@
   --heat-2: #059669;
   --heat-3: #10b981;
   --heat-4: #34d399;
+  --viz: #10b981;
+  --viz-dim: #71717a;
+  --viz-grid: #27272a;
 }
 
 /* Light theme — manual override */
@@ -66,6 +76,10 @@
   --heat-2: #34d399;
   --heat-3: #059669;
   --heat-4: #065f46;
+  /* Charts: one accent for the thing being shown, one grey for its context. */
+  --viz: #059669;
+  --viz-dim: #a1a1aa;
+  --viz-grid: #e4e4e7;
 }
 
 @theme inline {
@@ -80,6 +94,9 @@
   --color-heat-2: var(--heat-2);
   --color-heat-3: var(--heat-3);
   --color-heat-4: var(--heat-4);
+  --color-viz: var(--viz);
+  --color-viz-dim: var(--viz-dim);
+  --color-viz-grid: var(--viz-grid);
   --font-sans: var(--font-geist-sans);
 }
 
