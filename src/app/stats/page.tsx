@@ -215,22 +215,47 @@ export default function StatsPage() {
       };
     });
 
-    // --- Reading rate from Jan 1 last year to present ---
-    const jan1LastYear = new Date(new Date().getFullYear() - 1, 0, 1);
+    // --- Reading rate: this calendar year, to date ---
+    // Whatever year it is now, never a fixed one. It used to run from Jan 1
+    // of LAST year, which blended two years into one rate and went on saying
+    // "Jan 2025 - Present" long after 2025 had stopped being the question.
     const now = new Date();
-    const recentBooks = read.filter(
-      (b) => b.complete_date && new Date(b.complete_date) >= jan1LastYear
-    );
+    const thisYear = now.getFullYear();
+    const jan1 = new Date(thisYear, 0, 1);
+    // Compared on the year in the date string: `new Date("2026-01-01")` is UTC
+    // midnight, which is still Dec 31 here, so a book finished on New Year's
+    // Day would otherwise be counted in the wrong year.
+    const yearOf = (d?: string | null) => (d ? Number(String(d).slice(0, 4)) : NaN);
+    const recentBooks = read.filter((b) => yearOf(b.complete_date) === thisYear);
     const daysSinceJan1 = Math.max(
       1,
-      Math.ceil((now.getTime() - jan1LastYear.getTime()) / 86400000)
+      Math.ceil((now.getTime() - jan1.getTime()) / 86400000)
     );
     const booksPerMonth = recentBooks.length / (daysSinceJan1 / 30.44);
     const booksPerWeek = recentBooks.length / (daysSinceJan1 / 7);
 
-    // Pages per day — from April 1 of current year, only counting days with activity
-    const apr1 = new Date(now.getFullYear(), 3, 1); // month is 0-indexed, so 3 = April
-    const apr1Key = apr1.toISOString().split('T')[0];
+    // The life-goal projection uses the trailing twelve months rather than
+    // the calendar year: on January 3rd a year-to-date rate is zero books,
+    // and "never" is not a forecast. A rolling year is the same idea — the
+    // current pace, nothing from further back — without that cliff. (It used
+    // to reach back to Jan 1 of last year, which let a faster 2025 promise a
+    // finish date the current pace doesn't support.)
+    const yearAgo = new Date(now);
+    yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+    const yearAgoKey = `${yearAgo.getFullYear()}-${String(yearAgo.getMonth() + 1).padStart(2, '0')}-${String(yearAgo.getDate()).padStart(2, '0')}`;
+    const booksLastTwelveMonths = read.filter((b) => b.complete_date && String(b.complete_date).slice(0, 10) >= yearAgoKey).length;
+
+    // Pages per day — this year to date, only counting days with activity.
+    // The window opens on Jan 1 or on the first page ever logged, whichever is
+    // later: before logging began (April 2026) the only record of a book is
+    // the day it was finished, and counting that as one 300-page day inflates
+    // the average. This replaces a hard-coded April 1.
+    const firstLogKey = readingUpdates.reduce<string>(
+      (min, u) => { const k = new Date(u.created_at).toISOString().split('T')[0]; return !min || k < min ? k : min; },
+      ''
+    );
+    const jan1Key = `${thisYear}-01-01`;
+    const yearStartKey = firstLogKey > jan1Key ? firstLogKey : jan1Key;
     // We'll compute this after pagesPerDay is built (see below); placeholder here
     let avgPagesPerDay = 0;
 
@@ -306,9 +331,9 @@ export default function StatsPage() {
     const LIFE_GOAL = 1000;
     const goalPct = ((read.length / LIFE_GOAL) * 100).toFixed(1);
     const goalRemaining = LIFE_GOAL - read.length;
-    // Projected completion: use recent rate (booksPerMonth)
+    // Projected completion: at the pace of the last twelve months
     let goalProjectedDate: string | null = null;
-    const monthlyRate = recentBooks.length / (daysSinceJan1 / 30.44);
+    const monthlyRate = booksLastTwelveMonths / 12;
     if (monthlyRate > 0 && goalRemaining > 0) {
       const monthsLeft = goalRemaining / monthlyRate;
       const projected = new Date();
@@ -336,11 +361,9 @@ export default function StatsPage() {
     const maxScatterPages = Math.max(...scatterData.map((d) => d.pages), 100);
 
     // --- Projected books this year ---
-    const thisYearStart = new Date(now.getFullYear(), 0, 1);
-    const booksThisYear = read.filter(
-      (b) => b.complete_date && new Date(b.complete_date) >= thisYearStart
-    ).length;
-    const daysSoFarThisYear = Math.max(1, Math.ceil((now.getTime() - thisYearStart.getTime()) / 86400000));
+    // Same books and same days as the reading rate above, so the two agree.
+    const booksThisYear = recentBooks.length;
+    const daysSoFarThisYear = daysSinceJan1;
     const projectedBooksThisYear = Math.round((booksThisYear / daysSoFarThisYear) * 365);
 
     // --- Reading heatmap (last 12 months) ---
@@ -378,13 +401,13 @@ export default function StatsPage() {
     const totalHeatmapPages = Object.values(pagesPerDay).reduce((a, b) => a + b, 0);
     const maxPagesInDay = Math.max(...Object.values(pagesPerDay), 1);
 
-    // Compute avgPagesPerDay: April 1 to present, only days with activity
-    const activeDaysSinceApr1 = Object.entries(pagesPerDay).filter(
-      ([dateKey, pages]) => dateKey >= apr1Key && pages > 0
+    // Compute avgPagesPerDay: Jan 1 of this year to present, only days with activity
+    const activeDaysThisYear = Object.entries(pagesPerDay).filter(
+      ([dateKey, pages]) => dateKey >= yearStartKey && pages > 0
     );
-    if (activeDaysSinceApr1.length > 0) {
-      const totalPagesApr1 = activeDaysSinceApr1.reduce((s, [, p]) => s + p, 0);
-      avgPagesPerDay = Math.round(totalPagesApr1 / activeDaysSinceApr1.length);
+    if (activeDaysThisYear.length > 0) {
+      const totalPagesThisYear = activeDaysThisYear.reduce((s, [, p]) => s + p, 0);
+      avgPagesPerDay = Math.round(totalPagesThisYear / activeDaysThisYear.length);
     }
 
     // --- Author stats ---
@@ -656,7 +679,7 @@ export default function StatsPage() {
         {/* Reading rate */}
         <section>
           <h2 className="text-lg font-semibold text-foreground mb-3">
-            Reading Rate <span className="text-sm text-muted font-normal">(Jan {new Date().getFullYear() - 1} - Present)</span>
+            Reading Rate <span className="text-sm text-muted font-normal">({new Date().getFullYear()} to date)</span>
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <StatCard label="Books Completed" value={stats.recentBooksCount} color="emerald" />
