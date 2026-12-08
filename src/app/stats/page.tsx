@@ -1146,22 +1146,16 @@ function ContributionHeatmap({
 }) {
   const [hoveredDate, setHoveredDate] = useState<string | null>(null);
 
+  // Grey for no reading, then four greens from least to most. The greens are
+  // theme variables (globals.css) so that "more" is always the cell that
+  // stands furthest from the page: darkest on light, brightest on dark.
   const getColorClass = (pages: number) => {
     if (pages === 0) return "bg-surface-2";
     const ratio = pages / maxPagesInDay;
-    if (ratio >= 0.8) return "bg-emerald-400";
-    if (ratio >= 0.6) return "bg-emerald-500";
-    if (ratio >= 0.35) return "bg-emerald-600";
-    return "bg-emerald-800";
-  };
-
-  const getHoverColor = (pages: number) => {
-    if (pages === 0) return "hover:bg-border-custom";
-    const ratio = pages / maxPagesInDay;
-    if (ratio >= 0.8) return "hover:bg-emerald-300";
-    if (ratio >= 0.6) return "hover:bg-emerald-400";
-    if (ratio >= 0.35) return "hover:bg-emerald-500";
-    return "hover:bg-emerald-700";
+    if (ratio >= 0.8) return "bg-heat-4";
+    if (ratio >= 0.6) return "bg-heat-3";
+    if (ratio >= 0.35) return "bg-heat-2";
+    return "bg-heat-1";
   };
 
   // Generate 52 weeks of dates
@@ -1246,7 +1240,7 @@ function ContributionHeatmap({
                     <div
                       key={dateKey}
                       className={`w-3 h-3 rounded-sm cursor-pointer transition-colors ${
-                        isInRange ? `${getColorClass(pages)} ${getHoverColor(pages)}` : "bg-transparent"
+                        isInRange ? `${getColorClass(pages)} hover:ring-1 hover:ring-foreground/50` : "bg-transparent"
                       }`}
                       onMouseEnter={() => setHoveredDate(dateKey)}
                       onMouseLeave={() => setHoveredDate(null)}
@@ -1285,10 +1279,10 @@ function ContributionHeatmap({
       <div className="flex items-center gap-2 mt-4 pt-3 border-t border-border-custom text-xs">
         <span className="text-muted">Less</span>
         <div className="w-3 h-3 rounded-sm bg-surface-2" />
-        <div className="w-3 h-3 rounded-sm bg-emerald-800" />
-        <div className="w-3 h-3 rounded-sm bg-emerald-600" />
-        <div className="w-3 h-3 rounded-sm bg-emerald-500" />
-        <div className="w-3 h-3 rounded-sm bg-emerald-400" />
+        <div className="w-3 h-3 rounded-sm bg-heat-1" />
+        <div className="w-3 h-3 rounded-sm bg-heat-2" />
+        <div className="w-3 h-3 rounded-sm bg-heat-3" />
+        <div className="w-3 h-3 rounded-sm bg-heat-4" />
         <span className="text-muted">More</span>
       </div>
     </div>
