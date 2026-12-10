@@ -84,3 +84,22 @@ export interface ReadingUpdate {
   notes?: string | null;
   created_at: string;
 }
+
+/** A passage copied out of a book, as the API returns it. */
+export interface Quote {
+  id: string;
+  /** null once the book's record has been deleted; the quote stays. */
+  book_id: string | null;
+  body: string;
+  /** Free text: "176", "176-78", "xii", "ch. 3". */
+  page: string | null;
+  note: string | null;
+  tags: string[];
+  /** Whoever wrote these words: the book's author unless said otherwise. */
+  author: string;
+  /** Set only when that is not the book's author. */
+  author_override: string | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}

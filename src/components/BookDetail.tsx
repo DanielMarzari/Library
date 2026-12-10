@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { addTopic as addTopicTo } from "@/lib/topics";
 import { api, ApiError } from "@/lib/api-client";
 import { observedPace, hoursLeft, formatHours, type TierStat } from "@/lib/readingPace";
@@ -126,6 +127,12 @@ export function BookDetail({ book, onClose, onUpdated, onDeleted, recentSources 
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [updates, setUpdates] = useState<ReadingUpdate[]>([]);
+  const [quoteCount, setQuoteCount] = useState(0);
+  useEffect(() => {
+    let ignore = false;
+    api.quotes.list(book.id).then(q => { if (!ignore) setQuoteCount(q.length); }).catch(() => {});
+    return () => { ignore = true; };
+  }, [book.id]);
   // Library-wide pace-per-density calibration, used only to estimate books that
   // have no timed reading of their own yet.
   const [paceTiers, setPaceTiers] = useState<Record<string, TierStat> | null>(null);
@@ -849,6 +856,24 @@ export function BookDetail({ book, onClose, onUpdated, onDeleted, recentSources 
                 Progress counts distinct pages covered, so re-reading a page doesn&apos;t double-count.
               </p>
             )}
+          </div>
+
+          {/* Quotes live on their own page; this says how many and goes there. */}
+          <div>
+            <label className="block text-xs text-muted mb-2">Quotes</label>
+            <Link
+              href={`/quotes/${book.id}`}
+              onClick={() => {
+                // Don't leave an edit waiting on the autosave timer.
+                if (!saveTimeoutRef.current) return;
+                clearTimeout(saveTimeoutRef.current);
+                saveTimeoutRef.current = null;
+                void doSave();
+              }}
+              className="inline-block px-2.5 py-1 rounded-full text-xs font-medium bg-surface-2 text-muted hover:text-foreground transition-colors"
+            >
+              {quoteCount ? `${quoteCount} saved` : "+ Quote"}
+            </Link>
           </div>
 
           {/* Learning goals — 76 goals and 747 memberships existed with no way to

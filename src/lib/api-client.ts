@@ -1,6 +1,6 @@
 'use client';
 
-import { Book, ReadingUpdate, Density } from '@/types/book';
+import { Book, Quote, ReadingUpdate, Density } from '@/types/book';
 import type { TierStat } from '@/lib/readingPace';
 
 export interface NextBook {
@@ -134,6 +134,15 @@ export interface LendingRecord {
   returned_date?: string | null;
   notes?: string | null;
   created_at: string;
+}
+
+export interface QuoteInput {
+  body: string;
+  page: string;
+  /** Blank when it is simply the book's author. */
+  author: string;
+  note: string;
+  tags: string[];
 }
 
 async function fetchJson<T>(
@@ -322,6 +331,17 @@ export const api = {
     create: (data: Partial<ReadingUpdate>) =>
       fetchJson<ReadingUpdate>('/api/reading-updates', { method: 'POST', body: data }),
     delete: (id: string) => deleteJson(`/api/reading-updates/${id}`),
+  },
+
+  quotes: {
+    list: (bookId?: string) =>
+      fetchJson<Quote[]>(`/api/quotes${bookId ? `?book_id=${encodeURIComponent(bookId)}` : ''}`),
+    create: (data: QuoteInput & { book_id: string }) =>
+      fetchJson<Quote>('/api/quotes', { method: 'POST', body: data }),
+    update: (id: string, data: Partial<QuoteInput>) =>
+      fetchJson<Quote>(`/api/quotes/${id}`, { method: 'PUT', body: data }),
+    /** Hides the quote; nothing is erased. */
+    delete: (id: string) => deleteJson(`/api/quotes/${id}`),
   },
 
   /** Pairs the duplicate check was told are different books. */

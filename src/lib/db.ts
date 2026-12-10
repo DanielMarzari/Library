@@ -37,6 +37,7 @@ function ensureAllTables(db: Database.Database) {
   // changing how `id` is assigned, tell whoever is working on that app.
   // Adding columns is safe. Deleting a book row is safe too: it keeps its own
   // copy of the title, author and ISBN.
+  // It can also read quotes, through the `quotes_with_books` view further down.
   if (!existing.has('books')) {
     db.exec(`
       CREATE TABLE books (
@@ -311,6 +312,59 @@ function ensureAllTables(db: Database.Database) {
   addColumnSafe('authors', 'era', 'TEXT');
   addColumnSafe('authors', 'denomination', 'TEXT');
   addColumnSafe('authors', 'school', 'TEXT');
+
+  // Quotes copied out of books.
+  //
+  // A quote outlives its book. Someone typed it in by hand, so deleting the
+  // book's record must not take it along: book_id goes NULL and source_title /
+  // author, filled in by the book DELETE route first, say where it came from.
+  // For the same reason removing a quote only stamps deleted_at. The Bible
+  // workspace shows quotes inside its own pages and needs to tell "removed"
+  // from "never existed".
+  //
+  //   page    free text, because it isn't always a number: 176, 176-78, xii, ch. 3
+  //   author  only when it isn't the book's author: an essay in an edited
+  //           volume, or someone the author is quoting. NULL = the book's.
+  //   tags    JSON array
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS quotes (
+      id TEXT PRIMARY KEY,
+      book_id TEXT REFERENCES books(id) ON DELETE SET NULL,
+      body TEXT NOT NULL,
+      page TEXT,
+      author TEXT,
+      note TEXT,
+      tags TEXT NOT NULL DEFAULT '[]',
+      source_title TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_quotes_book ON quotes(book_id);
+  `);
+
+  // What other apps read. The Bible workspace should SELECT from this view and
+  // not from the table, so the table can change shape behind it. Keep these
+  // column names; adding to the end is safe. (See the note above `books`.)
+  //
+  // It is rebuilt whenever the definition below differs from the stored one.
+  const quoteView = `CREATE VIEW quotes_with_books AS
+    SELECT
+      q.id, q.body, q.page, q.note, q.tags,
+      COALESCE(NULLIF(q.author, ''), b.author, '') AS author,
+      COALESCE(b.title, q.source_title, '') AS title,
+      q.book_id, b.author AS book_author, b.isbn, b.volume, b.item_type,
+      b.journal, b.publication_year, b.doi, b.url,
+      q.created_at, q.updated_at, q.deleted_at
+    FROM quotes q LEFT JOIN books b ON b.id = q.book_id`;
+  const storedView = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'view' AND name = 'quotes_with_books'")
+    .get() as { sql: string } | undefined;
+  if (storedView?.sql !== quoteView) {
+    db.transaction(() => {
+      db.exec('DROP VIEW IF EXISTS quotes_with_books');
+      db.exec(quoteView);
+    })();
+  }
 
   // Indexes. These existed in production but not in code, so a rebuilt database
   // would have come up correct-but-slow with no indication anything was missing.

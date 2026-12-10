@@ -319,6 +319,15 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
           db.prepare(`DELETE FROM ${table} WHERE book_id = ?`).run(id);
         }
       }
+      // Quotes are kept: they were typed in by hand. Write down where each came
+      // from while the book is still here to ask; the foreign key then clears
+      // book_id as the row goes.
+      db.prepare(`
+        UPDATE quotes SET
+          source_title = (SELECT title FROM books WHERE id = @id),
+          author = COALESCE(NULLIF(author, ''), (SELECT author FROM books WHERE id = @id))
+        WHERE book_id = @id
+      `).run({ id });
       db.prepare('DELETE FROM books WHERE id = ?').run(id);
     });
     runDelete();

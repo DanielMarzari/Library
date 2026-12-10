@@ -1,0 +1,194 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import type { QuoteInput } from "@/lib/api-client";
+import { addTopic, topicKey } from "@/lib/topics";
+
+const inputCls =
+  "w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm text-foreground placeholder:text-muted-2 focus:outline-none focus:ring-2 focus:ring-emerald-600";
+
+const EMPTY: QuoteInput = { body: "", page: "", author: "", note: "", tags: [] };
+
+function readDraft(key?: string): QuoteInput {
+  if (!key) return EMPTY;
+  try {
+    const d = JSON.parse(localStorage.getItem(key) || "null");
+    return d && typeof d.body === "string" ? { ...EMPTY, ...d } : EMPTY;
+  } catch {
+    return EMPTY;
+  }
+}
+
+/**
+ * Where a quote is typed, new or existing.
+ *
+ * Built for copying several out of one book in a sitting: saving clears the
+ * form and puts the cursor back in the text box, and Cmd/Ctrl+Enter saves from
+ * any field. With `draftKey`, whatever is half-typed is kept in this browser
+ * until it's saved, because a long passage typed on a phone is the thing here
+ * most worth not losing.
+ */
+export function QuoteForm({
+  initial,
+  bookAuthor,
+  suggestions,
+  draftKey,
+  submitLabel,
+  onSubmit,
+  onCancel,
+}: {
+  initial?: QuoteInput;
+  bookAuthor?: string;
+  /** Tags to offer, likeliest first. */
+  suggestions: string[];
+  draftKey?: string;
+  submitLabel: string;
+  onSubmit: (q: QuoteInput) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const [q, setQ] = useState<QuoteInput>(() => initial ?? readDraft(draftKey));
+  const [tagText, setTagText] = useState("");
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+
+  const set = (patch: Partial<QuoteInput>) => {
+    setQ(cur => ({ ...cur, ...patch }));
+    if (state !== "saving") setState("idle");
+  };
+
+  useEffect(() => {
+    if (!draftKey) return;
+    try {
+      const blank = !q.body && !q.page && !q.author && !q.note && q.tags.length === 0;
+      if (blank) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify(q));
+    } catch { /* private window, or storage blocked */ }
+  }, [draftKey, q]);
+
+  /** Commas and Enter both end a tag; a pasted "a, b, c" makes three. */
+  const withTyped = (tags: string[], text: string) =>
+    text.split(",").reduce((acc, t) => addTopic(acc, t), tags);
+
+  const submit = async () => {
+    const tags = withTyped(q.tags, tagText);
+    const next = { ...q, tags };
+    if (!next.body.trim() || state === "saving") return;
+    setState("saving");
+    try {
+      await onSubmit(next);
+      if (onCancel) return; // editing: the form is about to go away
+      setQ(EMPTY);
+      setTagText("");
+      setState("saved");
+      bodyRef.current?.focus();
+    } catch (error) {
+      console.error("Error saving quote:", error);
+      setState("error");
+    }
+  };
+
+  const chosen = new Set(q.tags.map(topicKey));
+  const offered = suggestions.filter(t => !chosen.has(topicKey(t))).slice(0, 8);
+
+  return (
+    <form
+      onSubmit={e => { e.preventDefault(); submit(); }}
+      onKeyDown={e => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
+        if (e.key === "Escape" && onCancel) onCancel();
+      }}
+      className="space-y-3"
+    >
+      <div>
+        <label htmlFor={`${id}-body`} className="mb-1 block text-xs text-muted">Quote</label>
+        <textarea
+          id={`${id}-body`}
+          ref={bodyRef}
+          value={q.body}
+          onChange={e => set({ body: e.target.value })}
+          rows={4}
+          autoFocus={!!onCancel}
+          className={`${inputCls} field-sizing-content min-h-28 max-h-[60vh] leading-relaxed`}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
+        <div>
+          <label htmlFor={`${id}-page`} className="mb-1 block text-xs text-muted">Page</label>
+          <input id={`${id}-page`} value={q.page} onChange={e => set({ page: e.target.value })} placeholder="176 or 176-78" autoComplete="off" className={inputCls} />
+        </div>
+        <div>
+          <label htmlFor={`${id}-tags`} className="mb-1 block text-xs text-muted">Tags</label>
+          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border-custom bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-emerald-600">
+            {q.tags.map(t => (
+              <span key={t} className="inline-flex items-center gap-1 rounded-full bg-surface-2 py-0.5 pl-2 pr-1 text-xs text-foreground">
+                {t}
+                <button type="button" aria-label={`Remove tag ${t}`} onClick={() => set({ tags: q.tags.filter(x => x !== t) })} className="px-1 text-muted hover:text-red-400">×</button>
+              </span>
+            ))}
+            <input
+              id={`${id}-tags`}
+              value={tagText}
+              onChange={e => {
+                const v = e.target.value;
+                if (!v.includes(",")) { setTagText(v); return; }
+                const cut = v.lastIndexOf(",");
+                set({ tags: withTyped(q.tags, v.slice(0, cut)) });
+                setTagText(v.slice(cut + 1).trimStart());
+              }}
+              onKeyDown={e => {
+                if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+                  e.preventDefault();
+                  set({ tags: withTyped(q.tags, tagText) });
+                  setTagText("");
+                } else if (e.key === "Backspace" && !tagText && q.tags.length) {
+                  set({ tags: q.tags.slice(0, -1) });
+                }
+              }}
+              list={`${id}-tag-list`}
+              placeholder={q.tags.length ? "" : "Add a tag, then Enter"}
+              autoComplete="off"
+              className="min-w-24 flex-1 bg-transparent px-1 py-0.5 text-base sm:text-sm text-foreground placeholder:text-muted-2 focus:outline-none"
+            />
+            <datalist id={`${id}-tag-list`}>
+              {suggestions.map(t => <option key={t} value={t} />)}
+            </datalist>
+          </div>
+          {offered.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {offered.map(t => (
+                <button key={t} type="button" onClick={() => set({ tags: addTopic(q.tags, t) })} className="rounded-full border border-border-custom px-2 py-0.5 text-xs text-muted hover:text-foreground">
+                  + {t}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <label htmlFor={`${id}-note`} className="mb-1 block text-xs text-muted">Your note</label>
+        <textarea id={`${id}-note`} value={q.note} onChange={e => set({ note: e.target.value })} rows={2} className={`${inputCls} field-sizing-content max-h-60`} />
+      </div>
+
+      <div>
+        <label htmlFor={`${id}-author`} className="mb-1 block text-xs text-muted">Who said it, if not {bookAuthor || "the author"}</label>
+        <input id={`${id}-author`} value={q.author} onChange={e => set({ author: e.target.value })} autoComplete="off" className={inputCls} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={!q.body.trim() || state === "saving"} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50">
+          {state === "saving" ? "Saving…" : submitLabel}
+        </button>
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="rounded-lg px-3 py-2 text-sm text-muted hover:text-foreground">Cancel</button>
+        )}
+        <span aria-live="polite" className="text-xs">
+          {state === "saved" && <span className="text-emerald-500">Saved. Ready for the next one.</span>}
+          {state === "error" && <span className="text-red-400">That didn&apos;t save. Your text is still here; try again.</span>}
+        </span>
+      </div>
+    </form>
+  );
+}
