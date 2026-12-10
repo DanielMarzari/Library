@@ -25,6 +25,18 @@ function ensureAllTables(db: Database.Database) {
   // This used to be a comment saying it "should already exist from initial
   // migration" — but no such migration lives in this repo, so a fresh database
   // came up with every table EXCEPT books and the app failed on first query.
+  //
+  // ANOTHER APP READS THIS TABLE. The Bible workspace (bible.danmarzari.com,
+  // a separate repo) opens the production library.db read-only and looks books
+  // up by title and author. It reads exactly these columns:
+  //
+  //     id, title, author, isbn, item_type, publication_year, journal
+  //
+  // and keeps `id` as its key to a Library item. Nothing here will tell you if
+  // you break it, so before renaming or dropping one of those seven, or
+  // changing how `id` is assigned, tell whoever is working on that app.
+  // Adding columns is safe. Deleting a book row is safe too: it keeps its own
+  // copy of the title, author and ISBN.
   if (!existing.has('books')) {
     db.exec(`
       CREATE TABLE books (
