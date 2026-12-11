@@ -1,36 +1,31 @@
 "use client";
 
-import { useEffect, useId, useRef, type RefObject } from "react";
-import { toggleItalics } from "@/lib/quotes";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { fromDom, pastedHtml, toHtml } from "@/lib/richText";
 import { useDictation } from "@/lib/useDictation";
 
-/** Replaces part of a text box the way typing would, so Cmd+Z can undo it. */
-function replaceRange(el: HTMLTextAreaElement, from: number, to: number, text: string) {
-  el.focus();
-  el.setSelectionRange(from, to);
-  if (document.execCommand("insertText", false, text)) return;
-  el.setRangeText(text, from, to, "end");
-  el.dispatchEvent(new Event("input", { bubbles: true }));
+function caretToEnd(el: HTMLElement) {
+  const sel = window.getSelection();
+  sel?.selectAllChildren(el);
+  sel?.collapseToEnd();
 }
 
-function italicise(el: HTMLTextAreaElement) {
-  let { selectionStart: from, selectionEnd: to } = el;
-  const v = el.value;
-  if (from === to) {
-    replaceRange(el, from, to, "**");
-    el.setSelectionRange(from + 1, from + 1);
-    return;
-  }
-  // Selecting just the words of something in italics should take them off.
-  if (v[from - 1] === "*" && v[to] === "*") { from--; to++; }
-  const next = toggleItalics(v.slice(from, to));
-  replaceRange(el, from, to, next);
-  el.setSelectionRange(from, from + next.length);
+/** "--" just before the cursor becomes an em dash, as typing so that Cmd+Z undoes it. True if it did. */
+function dashBeforeCaret(): boolean {
+  const sel = window.getSelection();
+  const node = sel?.anchorNode;
+  if (!sel?.isCollapsed || node?.nodeType !== Node.TEXT_NODE) return false;
+  const at = sel.anchorOffset;
+  const before = (node.nodeValue ?? "").slice(0, at);
+  if (!/(--|—-)$/.test(before) || /---$/.test(before)) return false;
+  sel.setBaseAndExtent(node, at - 2, node, at);
+  return document.execCommand("insertText", false, "—");
 }
 
 /**
  * A box for writing prose: typed or dictated, with italics (the button, or
- * Cmd/Ctrl+I) and "--" turning into an em dash.
+ * Cmd/Ctrl+I) and "--" turning into an em dash. Italics look like italics here;
+ * `value` is the text as it's kept, where they are marked with asterisks.
  */
 export function WritingBox({
   label,
@@ -39,9 +34,7 @@ export function WritingBox({
   busy = false,
   autoFocus = false,
   boxRef,
-  rows = 4,
   fill = false,
-  placeholder,
   className = "",
 }: {
   label: string;
@@ -51,34 +44,85 @@ export function WritingBox({
   /** Saving. The microphone goes off, so nothing more can land in the box. */
   busy?: boolean;
   autoFocus?: boolean;
-  boxRef?: RefObject<HTMLTextAreaElement | null>;
-  rows?: number;
+  boxRef?: RefObject<HTMLDivElement | null>;
   /** On a wide screen, be as tall as there is room for and scroll inside, instead of growing. */
   fill?: boolean;
-  placeholder?: string;
   className?: string;
 }) {
-  const ownRef = useRef<HTMLTextAreaElement>(null);
+  const ownRef = useRef<HTMLDivElement>(null);
   const ref = boxRef ?? ownRef;
   const id = useId();
+  const [italic, setItalic] = useState(false);
   const mic = useDictation(text => onChange(text, true));
   const { cancel } = mic;
+  /** The text the box is showing, so it's only redrawn for changes that came from outside it. */
+  const shown = useRef<string | null>(null);
 
   useEffect(() => { if (busy) cancel(); }, [busy, cancel]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || shown.current === value) return;
+    const first = shown.current === null;
+    shown.current = value;
+    el.innerHTML = toHtml(value);
+    if (first) return;
+    el.scrollTop = el.scrollHeight;
+    if (document.activeElement === el) caretToEnd(el);
+  }, [ref, value]);
+
+  useEffect(() => {
+    if (!autoFocus || !ref.current) return;
+    ref.current.focus();
+    caretToEnd(ref.current);
+  }, [autoFocus, ref]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // React's own onBeforeInput is a different thing.
+    const onBefore = (e: InputEvent) => {
+      if (e.inputType === "insertParagraph") {
+        e.preventDefault();
+        document.execCommand("insertLineBreak");
+      } else if (/^format(?!Italic)|List$|HorizontalRule$/.test(e.inputType)) {
+        e.preventDefault(); // bold, underline and so on have nowhere to be kept
+      }
+    };
+    const onSelection = () => {
+      if (el.contains(window.getSelection()?.anchorNode ?? null)) setItalic(document.queryCommandState("italic"));
+    };
+    el.addEventListener("beforeinput", onBefore);
+    document.addEventListener("selectionchange", onSelection);
+    return () => {
+      el.removeEventListener("beforeinput", onBefore);
+      document.removeEventListener("selectionchange", onSelection);
+    };
+  }, [ref]);
+
+  const toggleItalic = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (document.activeElement !== el) { el.focus(); caretToEnd(el); }
+    document.execCommand("styleWithCSS", false, "false");
+    document.execCommand("italic");
+    setItalic(document.queryCommandState("italic"));
+  };
 
   return (
     <div className={fill ? "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : undefined}>
       <div className="mb-1.5 flex items-center justify-between gap-3">
-        <label htmlFor={id} className="text-xs text-muted">{label}</label>
+        <span id={id} onClick={() => ref.current?.focus()} className="text-xs text-muted">{label}</span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             title="Italic (Cmd+I)"
             aria-label="Italic"
+            aria-pressed={italic}
             // Pressing a button takes the selection away unless it's stopped from taking focus.
             onMouseDown={e => e.preventDefault()}
-            onClick={() => ref.current && italicise(ref.current)}
-            className="h-8 w-9 rounded-full bg-surface-2 font-serif text-base italic text-foreground transition-colors hover:bg-border-custom"
+            onClick={toggleItalic}
+            className={`h-8 w-9 rounded-full font-serif text-base italic transition-colors ${italic ? "bg-emerald-600 text-white hover:bg-emerald-500" : "bg-surface-2 text-foreground hover:bg-border-custom"}`}
           >
             I
           </button>
@@ -98,32 +142,35 @@ export function WritingBox({
           )}
         </div>
       </div>
-      <textarea
-        id={id}
+      <div
         ref={ref}
-        value={value}
-        onChange={e => {
+        contentEditable
+        role="textbox"
+        aria-multiline="true"
+        aria-labelledby={id}
+        spellCheck
+        onInput={e => {
           // Typing takes over, so the recogniser can't write over a correction.
           cancel();
-          const el = e.target, before = el.value.slice(0, el.selectionStart);
-          const typing = !/^(delete|history)/.test((e.nativeEvent as InputEvent).inputType ?? "");
-          if (typing && /(--|\u2014-)$/.test(before) && !/---$/.test(before)) {
-            // This is an edit of its own, so it comes back through here.
-            replaceRange(el, before.length - 2, before.length, "\u2014");
-            return;
-          }
-          onChange(el.value, false);
+          const how = (e.nativeEvent as InputEvent).inputType ?? "";
+          // The dash is an edit of its own, so it comes back through here.
+          if (/^insert(Text|Composition)/.test(how) && dashBeforeCaret()) return;
+          const text = fromDom(e.currentTarget);
+          shown.current = text;
+          onChange(text, false);
         }}
+        onPaste={e => {
+          e.preventDefault();
+          document.execCommand("insertHTML", false, pastedHtml(e.clipboardData));
+        }}
+        onDrop={e => e.preventDefault()}
         onKeyDown={e => {
-          if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
-            e.preventDefault();
-            italicise(e.currentTarget);
-          }
+          if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+          const key = e.key.toLowerCase();
+          if (key === "i") toggleItalic();
+          if (key === "i" || key === "b" || key === "u") e.preventDefault();
         }}
-        rows={rows}
-        autoFocus={autoFocus}
-        placeholder={placeholder}
-        className={`w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm leading-relaxed text-foreground placeholder:text-muted-2 focus:outline-none focus:ring-2 focus:ring-emerald-600 field-sizing-content ${fill ? "lg:field-sizing-fixed lg:flex-1 lg:resize-none" : ""} ${className}`}
+        className={`w-full cursor-text overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm leading-relaxed text-foreground focus:outline-none focus:ring-2 focus:ring-emerald-600 ${fill ? "lg:flex-1" : ""} ${className}`}
       />
       <p aria-live="polite" className="text-xs empty:hidden">
         {mic.problem ? (

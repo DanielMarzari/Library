@@ -51,7 +51,7 @@ export function QuoteForm({
   const [tagText, setTagText] = useState("");
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [speaker, setSpeaker] = useState(() => q.author !== "");
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const dictated = useRef(false);
   const id = useId();
 

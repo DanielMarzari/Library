@@ -64,16 +64,6 @@ export function emDashes(text: string): string {
   return text.replace(/-{2,}/g, run => (run.length <= 3 ? "\u2014" : run));
 }
 
-/** Italics put on text, or taken off it if it is already all in italics. Line by line, since a pair can't span lines. */
-export function toggleItalics(text: string): string {
-  const lines = text.split("\n");
-  const inner = (l: string) => /^(\s*)\*([^\s*](?:[^*]*[^\s*])?)\*(\s*)$/.exec(l);
-  if (lines.every(l => !l.trim() || inner(l))) {
-    return lines.map(l => { const m = inner(l); return m ? m[1] + m[2] + m[3] : l; }).join("\n");
-  }
-  return lines.map(l => l.replace(/\*/g, "").replace(/\S(?:.*\S)?/, words => `*${words}*`)).join("\n");
-}
-
 /** The quote as you would paste it into something else: plain, and with its italics. */
 export function quoteToCopy(q: Pick<Quote, "body" | "author" | "title" | "page">): { text: string; html: string } {
   const from = [q.author, q.title, pageLabel(q.page)].filter(Boolean).join(", ");

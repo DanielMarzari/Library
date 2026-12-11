@@ -64,7 +64,6 @@ export function NoteEditor({ bookId, initial }: { bookId: string; initial: strin
           if (timer.current) clearTimeout(timer.current);
           timer.current = setTimeout(() => void flush(), 900);
         }}
-        rows={14}
         fill
         className="min-h-72 lg:min-h-24"
       />
