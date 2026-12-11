@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Book } from "@/types/book";
@@ -8,14 +8,14 @@ import type { Book } from "@/types/book";
 /** Find a book and go somewhere with it. Suggests a few before anything is typed. */
 export function BookPicker({
   books,
-  label,
+  placeholder,
   suggested,
   suggestedLabel,
   href,
   badge,
 }: {
   books: Book[];
-  label: string;
+  placeholder: string;
   suggested: Book[];
   suggestedLabel: string;
   href: (bookId: string) => string;
@@ -23,8 +23,8 @@ export function BookPicker({
   badge?: (bookId: string) => string;
 }) {
   const router = useRouter();
-  const id = useId();
   const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
   const searching = text.trim() !== "";
 
   const hits = useMemo(() => {
@@ -40,24 +40,34 @@ export function BookPicker({
       .slice(0, 8);
   }, [books, suggested, text]);
 
+  const open = focused && (searching || hits.length > 0);
   return (
-    <section className="rounded-xl border border-border-custom bg-surface p-4">
+    <div
+      className="relative"
+      onFocus={() => setFocused(true)}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
+      onKeyDown={e => { if (e.key === "Escape") setFocused(false); }}
+    >
       <form onSubmit={e => { e.preventDefault(); if (searching && hits[0]) router.push(href(hits[0].id)); }}>
-        <label htmlFor={id} className="mb-1.5 block text-sm font-semibold text-foreground">{label}</label>
         <input
-          id={id}
           type="search"
           value={text}
-          onChange={e => setText(e.target.value)}
-          placeholder="Title or author"
+          onChange={e => { setText(e.target.value); setFocused(true); }}
+          placeholder={placeholder}
+          aria-label={placeholder}
           autoComplete="off"
-          className="w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          className="w-full rounded-lg border border-border-custom bg-surface px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
         />
       </form>
-      {!searching && hits.length > 0 && <p className="mt-3 text-xs text-muted">{suggestedLabel}</p>}
-      {searching && hits.length === 0 && <p className="mt-3 text-sm text-muted">Nothing in your library matches that.</p>}
-      {hits.length > 0 && (
-        <ul className="-mx-2 mt-1">
+      {open && (
+        <div
+          // A press here would blur the field and close the list before the click landed.
+          onMouseDown={e => e.preventDefault()}
+          className="absolute inset-x-0 top-full z-30 mt-1 max-h-[60vh] overflow-y-auto rounded-xl border border-border-custom bg-surface p-2 shadow-xl"
+        >
+          {!searching && <p className="px-2 pb-1 pt-1 text-xs text-muted">{suggestedLabel}</p>}
+          {hits.length === 0 && <p className="p-2 text-sm text-muted">Nothing in your library matches that.</p>}
+          <ul>
           {hits.map(b => {
             const note = badge?.(b.id);
             return (
@@ -72,8 +82,9 @@ export function BookPicker({
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </div>
       )}
-    </section>
+    </div>
   );
 }

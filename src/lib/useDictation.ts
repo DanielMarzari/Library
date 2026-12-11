@@ -29,6 +29,13 @@ const PROBLEMS: Record<string, string> = {
   network: "This browser couldn't reach its dictation service.",
 };
 
+/** Turns off whichever box is listening. There is one microphone. */
+let release: (() => void) | null = null;
+export function stopDictation() {
+  release?.();
+  release = null;
+}
+
 /** Browsers end a session after a pause; this many silent ones in a row means nobody is talking. */
 const SILENT_SESSIONS = 3;
 
@@ -64,7 +71,8 @@ export function useDictation(onText: (text: string) => void) {
   const start = useCallback((written: string) => {
     const Rec = recogniser();
     if (!Rec) return;
-    cancel();
+    stopDictation();
+    release = cancel;
     setProblem(null);
     const s: NonNullable<typeof session.current> = { rec: null, wanted: true, text: written };
     session.current = s;
