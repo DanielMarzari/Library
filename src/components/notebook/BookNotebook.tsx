@@ -13,10 +13,11 @@ import { BookMarks } from "@/components/BookMarks";
 import { NoteEditor } from "./NoteEditor";
 import { Panels, Spinner, type Panel } from "./Panels";
 import { QuoteForm } from "./QuoteForm";
+import { ReferencesPanel } from "./ReferencesPanel";
 import { QuoteItem, tagSuggestions } from "./QuoteItem";
 import { WordsPanel } from "./WordsPanel";
 
-/** One book: its note, its quotes, its words, and what's been ticked off it. */
+/** Everything to do with a book once it's read: its note, references, quotes and words, and what's been ticked off. */
 export function BookNotebook({ start }: { start: Panel }) {
   const { bookId } = useParams<{ bookId: string }>();
   const [book, setBook] = useState<Book | null>(null);
@@ -51,26 +52,29 @@ export function BookNotebook({ start }: { start: Panel }) {
   }
 
   const cover = coverSrc(book);
+  const marks = <BookMarks bookId={book.id} marks={note} onChange={setNote} />;
   return (
     <Panels
       start={start}
-      heading={back}
-      above={
-        <div className="flex items-center gap-4">
+      heading={
+        <>
+          <Link href="/quotes" aria-label="All notes, quotes, words" title="All notes, quotes, words" className="shrink-0 px-1 text-lg leading-none text-muted transition-colors hover:text-foreground">←</Link>
           {cover && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={cover} alt="" className="h-20 shrink-0 rounded-lg object-cover shadow-md" />
+            <img src={cover} alt="" className="h-11 shrink-0 rounded object-cover" />
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-bold leading-tight tracking-tight text-foreground">{book.title}</h1>
-            <p className="mb-2 mt-0.5 text-sm text-muted">
+            <h1 className="truncate text-base font-bold leading-tight tracking-tight text-foreground">{book.title}</h1>
+            <p className="truncate text-xs text-muted">
               {[book.author, book.journal, book.volume].filter(Boolean).join(", ")}
-              <Link href={`/?open=${book.id}`} className="ml-3 whitespace-nowrap text-xs text-emerald-500 hover:text-emerald-400">Open in your library</Link>
+              <Link href={`/?open=${book.id}`} className="ml-3 hidden text-emerald-500 hover:text-emerald-400 sm:inline">Open in your library</Link>
             </p>
-            <BookMarks bookId={book.id} marks={note} onChange={setNote} />
           </div>
-        </div>
+          <div className="hidden shrink-0 lg:block">{marks}</div>
+        </>
       }
+      aboveSmall={marks}
+      references={<ReferencesPanel key={book.id} bookId={book.id} />}
       notes={<NoteEditor key={book.id} bookId={book.id} initial={note?.body ?? ""} />}
       words={<WordsPanel words={words} bookId={book.id} onWords={setWords} />}
       quotes={

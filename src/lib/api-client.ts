@@ -90,6 +90,22 @@ export interface Recommendation {
   amazon_checked_at?: string | null;
   starred?: number;
   item_type?: "book" | "article";
+  doi?: string;
+  journal?: string;
+  url?: string;
+  /** JSON array of the library books it came out of; read it with sourceBookIds(). */
+  source_book_ids?: string | null;
+  source_book_id?: string | null;
+}
+
+/** Something already on the shelf or the recommendations that a new reference looks like. */
+export interface ReferenceMatch {
+  kind: "owned" | "listed";
+  sure: boolean;
+  id: string;
+  title: string;
+  author: string | null;
+  source_book_ids: string[];
 }
 
 export interface LearningGoal {
@@ -223,6 +239,13 @@ export const api = {
     update: (id: string, data: Partial<Author>) =>
       fetchJson<Author>(`/api/authors/${id}`, { method: 'PUT', body: data }),
     delete: (id: string) => deleteJson(`/api/authors/${id}`),
+  },
+
+  references: {
+    /** The recommendations that came out of this book. */
+    forBook: (bookId: string) => fetchJson<Recommendation[]>(`/api/references?book_id=${encodeURIComponent(bookId)}`),
+    match: (item: { title: string; author?: string | null; isbn?: string | null; doi?: string | null; item_type?: string }) =>
+      fetchJson<ReferenceMatch | null>('/api/references/match', { method: 'POST', body: item }),
   },
 
   recommendations: {

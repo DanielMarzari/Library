@@ -36,6 +36,77 @@ export function looksLikeDoi(input: string): boolean {
   return /(10\.\d{4,9}\/[^\s]+)/.test(input.trim());
 }
 
+/** Crossref's record of a work, as this app keeps articles. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function articleFromWork(work: any, doi: string): ArticleSearchResult {
+  // Crossref titles can carry markup and line breaks.
+  const plain = (t: string) => t.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+  // And older ones are often all capitals.
+  const small = new Set(["a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"]);
+  const uncapped = (t: string) =>
+    /\p{Ll}/u.test(t) || !t.includes(" ")
+      ? t
+      : t.toLowerCase().replace(/[\p{L}'’]+/gu, (w, i: number) =>
+          (i > 0 && small.has(w)) || !w[0] ? w : w[0].toUpperCase() + w.slice(1));
+  const title = uncapped(plain((Array.isArray(work.title) ? work.title[0] : work.title) ?? ""));
+  const authors: string[] = Array.isArray(work.author)
+    ? work.author
+        .map((a: { given?: string; family?: string; name?: string }) =>
+          uncapped(a.name || [a.given, a.family].filter(Boolean).join(" "))
+        )
+        .filter(Boolean)
+    : [];
+  const journal = Array.isArray(work["container-title"])
+    ? work["container-title"][0]
+    : work["container-title"];
+  const yearParts =
+    work.issued?.["date-parts"]?.[0] ||
+    work["published-print"]?.["date-parts"]?.[0] ||
+    work["published-online"]?.["date-parts"]?.[0];
+  const publication_year = Array.isArray(yearParts) ? yearParts[0] : null;
+  const pageRange: string | undefined = work.page;
+  let pages: number | null = null;
+  if (pageRange) {
+    const m = pageRange.match(/(\d+)\s*[-–]\s*(\d+)/);
+    if (m) pages = parseInt(m[2], 10) - parseInt(m[1], 10) + 1;
+  }
+
+  return {
+    title: title || "Untitled article",
+    author: authors.join(", ") || "Unknown Author",
+    doi,
+    journal: journal ? plain(journal) : null,
+    publication_year: publication_year || null,
+    url: work.URL || `https://doi.org/${doi}`,
+    description: work.abstract
+      ? work.abstract.replace(/<[^>]+>/g, "").slice(0, 500)
+      : null,
+    pages,
+  };
+}
+
+/** Articles and chapters matching a title or author, or the one a DOI names. */
+export async function searchArticles(query: string, limit = 5): Promise<ArticleSearchResult[]> {
+  if (looksLikeDoi(query)) {
+    const one = await lookupDoi(query);
+    return one ? [one] : [];
+  }
+  const params = new URLSearchParams({
+    "query.bibliographic": query,
+    // Extra, because some are dropped below.
+    rows: String(limit * 3),
+    filter: "type:journal-article,type:book-chapter,type:proceedings-article",
+  });
+  const res = await fetch(`https://api.crossref.org/works?${params}`, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`Crossref answered ${res.status}`);
+  const data = await res.json();
+  return (data.message?.items ?? [])
+    // One with no author is an index, a contents page or the like.
+    .filter((w: { DOI?: string; title?: string[]; author?: unknown[] }) => w.DOI && w.title?.length && w.author?.length)
+    .slice(0, limit)
+    .map((w: { DOI: string }) => articleFromWork(w, w.DOI));
+}
+
 // Fetch article metadata from Crossref by DOI.
 // Crossref REST API: https://api.crossref.org/works/{doi}
 export async function lookupDoi(rawDoi: string): Promise<ArticleSearchResult | null> {
@@ -51,41 +122,7 @@ export async function lookupDoi(rawDoi: string): Promise<ArticleSearchResult | n
     const work = data.message;
     if (!work) return null;
 
-    const title = Array.isArray(work.title) ? work.title[0] : work.title;
-    const authors: string[] = Array.isArray(work.author)
-      ? work.author
-          .map((a: { given?: string; family?: string; name?: string }) =>
-            a.name || [a.given, a.family].filter(Boolean).join(" ")
-          )
-          .filter(Boolean)
-      : [];
-    const journal = Array.isArray(work["container-title"])
-      ? work["container-title"][0]
-      : work["container-title"];
-    const yearParts =
-      work.issued?.["date-parts"]?.[0] ||
-      work["published-print"]?.["date-parts"]?.[0] ||
-      work["published-online"]?.["date-parts"]?.[0];
-    const publication_year = Array.isArray(yearParts) ? yearParts[0] : null;
-    const pageRange: string | undefined = work.page;
-    let pages: number | null = null;
-    if (pageRange) {
-      const m = pageRange.match(/(\d+)\s*[-–]\s*(\d+)/);
-      if (m) pages = parseInt(m[2], 10) - parseInt(m[1], 10) + 1;
-    }
-
-    return {
-      title: title || "Untitled article",
-      author: authors.join(", ") || "Unknown Author",
-      doi,
-      journal: journal || null,
-      publication_year: publication_year || null,
-      url: work.URL || `https://doi.org/${doi}`,
-      description: work.abstract
-        ? work.abstract.replace(/<[^>]+>/g, "").slice(0, 500)
-        : null,
-      pages,
-    };
+    return articleFromWork(work, doi);
   } catch {
     return null;
   }
@@ -391,6 +428,53 @@ export async function searchBooks(
   }
 
   return results;
+}
+
+const wordsOf = (s: string) =>
+  s.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const LITTLE_WORDS = new Set(["the", "a", "an", "of", "and", "in", "on", "for", "to", "by"]);
+
+/**
+ * Books matching a title, an author, or both typed together in one box.
+ *
+ * searchBooks reads the whole of what it's given as a title, which an author's
+ * name on the end of it defeats. Open Library's plain search copes with the
+ * mixture but is fuzzy (see olQuery), so its answers are kept only if every
+ * word asked for is really there. Closest titles come first.
+ */
+export async function searchBooksLoosely(text: string, limit = 6): Promise<BookSearchResult[]> {
+  const asked = wordsOf(text).filter(w => !LITTLE_WORDS.has(w));
+  if (asked.length === 0) return [];
+  // A lone number this long is an ISBN, which searchBooks knows what to do with.
+  if (/^[\d\sXx-]{10,17}$/.test(text.trim())) return searchBooks(text, limit);
+
+  const [byTitle, byAnything] = await Promise.all([
+    searchBooks(text, limit).catch(() => []),
+    fetch(olUrl(asked.join(" "), 20))
+      .then(r => (r.ok ? r.json() : { docs: [] }))
+      .then(d => (d.docs ?? []).map((doc: unknown) => docToResult(doc)) as BookSearchResult[])
+      .catch(() => [] as BookSearchResult[]),
+  ]);
+
+  const seen = new Set<string>();
+  const closeness = (b: BookSearchResult) => {
+    const title = wordsOf(b.title).filter(w => !LITTLE_WORDS.has(w));
+    return title.length ? title.filter(w => asked.includes(w)).length / title.length : 0;
+  };
+  return [...byTitle, ...byAnything]
+    .filter(b => {
+      const has = wordsOf([b.title, b.subtitle, b.author].filter(Boolean).join(" "));
+      // The last word may still be being typed, so the start of it will do.
+      if (!asked.every((w, i) => (i === asked.length - 1 ? has.some(h => h.startsWith(w)) : has.includes(w)))) return false;
+      const key = wordsOf(`${b.title} ${b.author}`).sort().join(" ");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((b, i) => ({ b, i, c: closeness(b) }))
+    .sort((x, y) => y.c - x.c || x.i - y.i)
+    .slice(0, limit)
+    .map(x => x.b);
 }
 
 // Enrich a single result with classification data (called after user selects)

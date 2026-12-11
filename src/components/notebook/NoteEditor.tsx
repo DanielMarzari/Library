@@ -53,7 +53,7 @@ export function NoteEditor({ bookId, initial }: { bookId: string; initial: strin
   }, [flush]);
 
   return (
-    <section>
+    <section className="lg:flex lg:h-full lg:flex-col">
       <WritingBox
         label="Your note"
         value={body}
@@ -65,7 +65,8 @@ export function NoteEditor({ bookId, initial }: { bookId: string; initial: strin
           timer.current = setTimeout(() => void flush(), 900);
         }}
         rows={14}
-        className="min-h-72 md:min-h-[55vh]"
+        fill
+        className="min-h-72 lg:min-h-24"
       />
       <p aria-live="polite" className="mt-2 min-h-4 text-xs text-muted">
         {state === "saving" && "Saving…"}

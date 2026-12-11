@@ -40,6 +40,7 @@ export function WritingBox({
   autoFocus = false,
   boxRef,
   rows = 4,
+  fill = false,
   placeholder,
   className = "",
 }: {
@@ -52,6 +53,8 @@ export function WritingBox({
   autoFocus?: boolean;
   boxRef?: RefObject<HTMLTextAreaElement | null>;
   rows?: number;
+  /** On a wide screen, be as tall as there is room for and scroll inside, instead of growing. */
+  fill?: boolean;
   placeholder?: string;
   className?: string;
 }) {
@@ -64,7 +67,7 @@ export function WritingBox({
   useEffect(() => { if (busy) cancel(); }, [busy, cancel]);
 
   return (
-    <div>
+    <div className={fill ? "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : undefined}>
       <div className="mb-1.5 flex items-center justify-between gap-3">
         <label htmlFor={id} className="text-xs text-muted">{label}</label>
         <div className="flex items-center gap-2">
@@ -120,7 +123,7 @@ export function WritingBox({
         rows={rows}
         autoFocus={autoFocus}
         placeholder={placeholder}
-        className={`w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm leading-relaxed text-foreground placeholder:text-muted-2 focus:outline-none focus:ring-2 focus:ring-emerald-600 field-sizing-content ${className}`}
+        className={`w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm leading-relaxed text-foreground placeholder:text-muted-2 focus:outline-none focus:ring-2 focus:ring-emerald-600 field-sizing-content ${fill ? "lg:field-sizing-fixed lg:flex-1 lg:resize-none" : ""} ${className}`}
       />
       <p aria-live="polite" className="text-xs empty:hidden">
         {mic.problem ? (
