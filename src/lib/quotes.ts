@@ -37,9 +37,51 @@ export function pageLabel(page?: string | null): string {
   return /[-–—,]/.test(s) ? `pp. ${s}` : `p. ${s}`;
 }
 
-/** The quote as you would paste it into something else. */
-export function quoteAsText(q: Pick<Quote, "body" | "author" | "title" | "page">): string {
+// *Italics* are kept in the text as a pair of asterisks, hugging the words. A
+// lone asterisk, or one with space inside it, is only an asterisk.
+const ITALIC = /\*([^\s*](?:[^*\n]*[^\s*])?)\*/g;
+
+/** The text cut where its italics start and stop. */
+export function italicParts(body: string): Array<{ text: string; italic: boolean }> {
+  const out: Array<{ text: string; italic: boolean }> = [];
+  let at = 0;
+  for (const m of body.matchAll(ITALIC)) {
+    if (m.index > at) out.push({ text: body.slice(at, m.index), italic: false });
+    out.push({ text: m[1], italic: true });
+    at = m.index + m[0].length;
+  }
+  if (at < body.length) out.push({ text: body.slice(at), italic: false });
+  return out;
+}
+
+/** The text with its italics marks taken out, for searching and plain copies. */
+export function withoutItalics(body: string): string {
+  return body.replace(ITALIC, "$1");
+}
+
+/** Two or three hyphens were meant as a dash. A longer run is left alone. */
+export function emDashes(text: string): string {
+  return text.replace(/-{2,}/g, run => (run.length <= 3 ? "\u2014" : run));
+}
+
+/** Italics put on text, or taken off it if it is already all in italics. Line by line, since a pair can't span lines. */
+export function toggleItalics(text: string): string {
+  const lines = text.split("\n");
+  const inner = (l: string) => /^(\s*)\*([^\s*](?:[^*]*[^\s*])?)\*(\s*)$/.exec(l);
+  if (lines.every(l => !l.trim() || inner(l))) {
+    return lines.map(l => { const m = inner(l); return m ? m[1] + m[2] + m[3] : l; }).join("\n");
+  }
+  return lines.map(l => l.replace(/\*/g, "").replace(/\S(?:.*\S)?/, words => `*${words}*`)).join("\n");
+}
+
+/** The quote as you would paste it into something else: plain, and with its italics. */
+export function quoteToCopy(q: Pick<Quote, "body" | "author" | "title" | "page">): { text: string; html: string } {
   const from = [q.author, q.title, pageLabel(q.page)].filter(Boolean).join(", ");
   const bare = q.body.replace(/^["\u201c]([\s\S]*)["\u201d]$/, "$1");
-  return `\u201c${bare}\u201d${from ? `\n\u2014 ${from}` : ""}`;
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+  const rich = italicParts(bare).map(p => (p.italic ? `<em>${esc(p.text)}</em>` : esc(p.text))).join("");
+  return {
+    text: `\u201c${withoutItalics(bare)}\u201d${from ? `\n\u2014 ${from}` : ""}`,
+    html: `\u201c${rich}\u201d${from ? `<br>\u2014 ${esc(from)}` : ""}`,
+  };
 }

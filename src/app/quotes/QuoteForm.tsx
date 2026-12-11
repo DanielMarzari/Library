@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { QuoteInput } from "@/lib/api-client";
+import { toggleItalics } from "@/lib/quotes";
 import { addTopic, topicKey } from "@/lib/topics";
 import { useDictation } from "@/lib/useDictation";
 
@@ -9,6 +10,30 @@ const inputCls =
   "w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm text-foreground placeholder:text-muted-2 focus:outline-none focus:ring-2 focus:ring-emerald-600";
 
 const EMPTY: QuoteInput = { body: "", page: "", author: "", tags: [] };
+
+/** Replaces part of a text box the way typing would, so Cmd+Z can undo it. */
+function replaceRange(el: HTMLTextAreaElement, from: number, to: number, text: string) {
+  el.focus();
+  el.setSelectionRange(from, to);
+  if (document.execCommand("insertText", false, text)) return;
+  el.setRangeText(text, from, to, "end");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function italicise(el: HTMLTextAreaElement) {
+  let { selectionStart: from, selectionEnd: to } = el;
+  const v = el.value;
+  if (from === to) {
+    replaceRange(el, from, to, "**");
+    el.setSelectionRange(from + 1, from + 1);
+    return;
+  }
+  // Selecting just the words of something in italics should take them off.
+  if (v[from - 1] === "*" && v[to] === "*") { from--; to++; }
+  const next = toggleItalics(v.slice(from, to));
+  replaceRange(el, from, to, next);
+  el.setSelectionRange(from, from + next.length);
+}
 
 function readDraft(key?: string): QuoteInput {
   if (!key) return EMPTY;
@@ -112,6 +137,18 @@ export function QuoteForm({
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-3">
           <label htmlFor={`${id}-body`} className="text-xs text-muted">Quote</label>
+          <div className="flex items-center gap-2">
+          <button
+            type="button"
+            title="Italic (Cmd+I)"
+            aria-label="Italic"
+            // Pressing a button takes the selection away unless it's stopped from taking focus.
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => bodyRef.current && italicise(bodyRef.current)}
+            className="h-8 w-9 rounded-full bg-surface-2 font-serif text-base italic text-foreground transition-colors hover:bg-border-custom"
+          >
+            I
+          </button>
           {mic.supported && (
             <button
               type="button"
@@ -126,6 +163,7 @@ export function QuoteForm({
               {mic.listening ? "Stop" : "Dictate"}
             </button>
           )}
+          </div>
         </div>
         <textarea
           id={`${id}-body`}
@@ -135,7 +173,20 @@ export function QuoteForm({
             // Typing takes over, so the recogniser can't write over a correction.
             mic.cancel();
             dictated.current = false;
-            set({ body: e.target.value });
+            const el = e.target, at = el.selectionStart;
+            const typing = !/^(delete|history)/.test((e.nativeEvent as InputEvent).inputType ?? "");
+            if (typing && /(--|\u2014-)$/.test(el.value.slice(0, at)) && !/---$/.test(el.value.slice(0, at))) {
+              // This is an edit of its own, so it comes back through here.
+              replaceRange(el, at - 2, at, "\u2014");
+              return;
+            }
+            set({ body: el.value });
+          }}
+          onKeyDown={e => {
+            if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
+              e.preventDefault();
+              italicise(e.currentTarget);
+            }
           }}
           rows={4}
           autoFocus={!!onCancel}

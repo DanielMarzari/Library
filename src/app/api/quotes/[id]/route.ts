@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { emDashes } from '@/lib/quotes';
 import { cleanTags, cleanText, getQuote } from '@/lib/quoteStore';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -14,7 +15,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     const b = await request.json();
     const set: Array<[string, string | null]> = [];
     if ('body' in b) {
-      const body = cleanText(b.body, 50_000);
+      const body = cleanText(emDashes(String(b.body ?? '')), 50_000);
       if (!body) return NextResponse.json({ error: 'The quote has no text' }, { status: 400 });
       set.push(['body', body]);
     }

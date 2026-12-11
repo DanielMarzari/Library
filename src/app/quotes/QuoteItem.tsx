@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api-client";
-import { pageLabel, quoteAsText } from "@/lib/quotes";
+import { italicParts, pageLabel, quoteToCopy } from "@/lib/quotes";
 import type { Quote } from "@/types/book";
 import { QuoteForm } from "./QuoteForm";
 
@@ -26,7 +26,12 @@ export function QuoteItem({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(quoteAsText(quote));
+      const { text, html } = quoteToCopy(quote);
+      if (typeof ClipboardItem === "undefined") await navigator.clipboard.writeText(text);
+      else await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([html], { type: "text/html" }),
+      })]);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -64,7 +69,9 @@ export function QuoteItem({
   const action = "px-1 py-0.5 text-muted-2 hover:text-foreground transition-colors";
   return (
     <figure className="border-l-2 border-emerald-600 py-0.5 pl-4">
-      <blockquote className="whitespace-pre-line break-words text-[15px] leading-relaxed text-foreground">{quote.body}</blockquote>
+      <blockquote className="whitespace-pre-line break-words text-[15px] leading-relaxed text-foreground">
+        {italicParts(quote.body).map((p, i) => (p.italic ? <em key={i}>{p.text}</em> : p.text))}
+      </blockquote>
       <figcaption className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         {where && <span>{where}</span>}
         {quote.tags.map(t =>

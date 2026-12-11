@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { coverSrc } from "@/lib/coverUrl";
-import { byPage } from "@/lib/quotes";
+import { byPage, withoutItalics } from "@/lib/quotes";
 import { topicKey } from "@/lib/topics";
 import type { Book, Quote } from "@/types/book";
 import { AppNav } from "@/components/AppNav";
@@ -38,7 +38,7 @@ export default function QuotesPage() {
     // most recently quoted.
     for (const q of quotes ?? []) {
       if (key && !q.tags.some(t => topicKey(t) === key)) continue;
-      if (term && ![q.body, q.title, q.author, q.tags.join(" ")].join(" ").toLowerCase().includes(term)) continue;
+      if (term && ![withoutItalics(q.body), q.title, q.author, q.tags.join(" ")].join(" ").toLowerCase().includes(term)) continue;
       const g = q.book_id ?? `gone:${q.title}`;
       if (!out.has(g)) out.set(g, []);
       out.get(g)!.push(q);

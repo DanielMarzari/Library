@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { emDashes } from '@/lib/quotes';
 import { cleanTags, cleanText, getQuote, listQuotes } from '@/lib/quoteStore';
 
 export async function GET(request: NextRequest) {
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
     const db = getDb();
     const b = await request.json();
 
-    const body = cleanText(b.body, 50_000);
+    const body = cleanText(emDashes(String(b.body ?? '')), 50_000);
     if (!body) return NextResponse.json({ error: 'The quote has no text' }, { status: 400 });
 
     const book = db.prepare('SELECT id, title, author FROM books WHERE id = ?').get(String(b.book_id ?? '')) as
