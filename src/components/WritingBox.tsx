@@ -129,7 +129,7 @@ export function WritingBox({
         {mic.problem ? (
           <span className="mt-1.5 block text-red-400">{mic.problem}</span>
         ) : mic.listening ? (
-          <span className="mt-1.5 block text-muted">Listening. Say punctuation out loud: comma, period, open quote, close quote, new paragraph.</span>
+          <span className="mt-1.5 block text-muted">Listening. Say the punctuation: comma, period, semicolon, em dash, question mark, exclamation point, open or close quote, open or close parenthesis, new paragraph.</span>
         ) : null}
       </p>
     </div>
