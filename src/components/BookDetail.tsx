@@ -863,11 +863,12 @@ export function BookDetail({ book, onClose, onUpdated, onDeleted, recentSources 
 
           {/* Quotes and notes live on their own pages; this goes there. */}
           <div>
-            <label className="block text-xs text-muted mb-2">Quotes and notes</label>
+            <label className="block text-xs text-muted mb-2">Quotes, notes, words</label>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {[
                 { href: `/quotes/${book.id}`, label: quoteCount ? `${quoteCount} ${quoteCount === 1 ? "quote" : "quotes"}` : "+ Quote" },
                 { href: `/notes/${book.id}`, label: note?.body.trim() ? "Your note" : "+ Note" },
+                { href: `/words/${book.id}`, label: "+ Word" },
               ].map(({ href, label }) => (
                 <Link
                   key={href}

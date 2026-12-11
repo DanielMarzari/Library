@@ -7,26 +7,28 @@ import { api } from "@/lib/api-client";
 import { coverSrc } from "@/lib/coverUrl";
 import { byPage } from "@/lib/quotes";
 import { dedupeTopics } from "@/lib/topics";
-import type { Book, BookNote, Quote } from "@/types/book";
+import type { Book, BookNote, Quote, Word } from "@/types/book";
 import { AppNav } from "@/components/AppNav";
 import { BookMarks } from "@/components/BookMarks";
 import { NoteEditor } from "./NoteEditor";
 import { Panels, Spinner, type Panel } from "./Panels";
 import { QuoteForm } from "./QuoteForm";
 import { QuoteItem, tagSuggestions } from "./QuoteItem";
+import { WordsPanel } from "./WordsPanel";
 
-/** One book: its note, its quotes, and what's been ticked off it. */
+/** One book: its note, its quotes, its words, and what's been ticked off it. */
 export function BookNotebook({ start }: { start: Panel }) {
   const { bookId } = useParams<{ bookId: string }>();
   const [book, setBook] = useState<Book | null>(null);
   const [note, setNote] = useState<BookNote | null>(null);
   const [all, setAll] = useState<Quote[]>([]);
+  const [words, setWords] = useState<Word[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
     let ignore = false;
-    Promise.all([api.books.get(bookId), api.notes.forBook(bookId), api.quotes.list()])
-      .then(([b, n, q]) => { if (!ignore) { setBook(b); setNote(n); setAll(q || []); setState("ready"); } })
+    Promise.all([api.books.get(bookId), api.notes.forBook(bookId), api.quotes.list(), api.words.list()])
+      .then(([b, n, q, w]) => { if (!ignore) { setBook(b); setNote(n); setAll(q || []); setWords(w || []); setState("ready"); } })
       .catch(error => { console.error("Error loading notes and quotes:", error); if (!ignore) setState("failed"); });
     return () => { ignore = true; };
   }, [bookId]);
@@ -38,7 +40,7 @@ export function BookNotebook({ start }: { start: Panel }) {
     [all, mine, book]
   );
 
-  const back = <Link href="/quotes" className="text-sm font-medium text-muted transition-colors hover:text-foreground">← All notes and quotes</Link>;
+  const back = <Link href="/quotes" className="text-sm font-medium text-muted transition-colors hover:text-foreground">← All notes, quotes, words</Link>;
   if (state !== "ready" || !book) {
     return (
       <div className="flex min-h-screen flex-col">
@@ -70,6 +72,7 @@ export function BookNotebook({ start }: { start: Panel }) {
         </div>
       }
       notes={<NoteEditor key={book.id} bookId={book.id} initial={note?.body ?? ""} />}
+      words={<WordsPanel words={words} bookId={book.id} onWords={setWords} />}
       quotes={
         <div className="space-y-6">
           <div className="rounded-xl border border-border-custom bg-surface p-4">

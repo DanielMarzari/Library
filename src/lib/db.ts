@@ -360,6 +360,23 @@ function ensureAllTables(db: Database.Database) {
     );
   `);
 
+  // Words met in reading and not known, kept to be studied. The meaning can be
+  // filled in later, and a word needn't have come from a book.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS words (
+      id TEXT PRIMARY KEY,
+      word TEXT NOT NULL,
+      meaning TEXT,
+      book_id TEXT REFERENCES books(id) ON DELETE SET NULL,
+      page TEXT,
+      source_title TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_words_book ON words(book_id);
+  `);
+
   // What other apps read. The Bible workspace should SELECT from this view and
   // not from the table, so the table can change shape behind it. Keep these
   // column names; adding to the end is safe. (See the note above `books`.)

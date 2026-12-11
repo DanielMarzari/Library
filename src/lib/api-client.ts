@@ -1,6 +1,6 @@
 'use client';
 
-import { Book, BookMarks, BookNote, Quote, ReadingUpdate, Density } from '@/types/book';
+import { Book, BookMarks, BookNote, Quote, ReadingUpdate, Density, Word } from '@/types/book';
 import type { TierStat } from '@/lib/readingPace';
 
 export interface NextBook {
@@ -134,6 +134,12 @@ export interface LendingRecord {
   returned_date?: string | null;
   notes?: string | null;
   created_at: string;
+}
+
+export interface WordInput {
+  word: string;
+  meaning: string;
+  page: string;
 }
 
 export interface QuoteInput {
@@ -341,6 +347,14 @@ export const api = {
       fetchJson<Quote>(`/api/quotes/${id}`, { method: 'PUT', body: data }),
     /** Hides the quote; nothing is erased. */
     delete: (id: string) => deleteJson(`/api/quotes/${id}`),
+  },
+
+  words: {
+    list: () => fetchJson<Word[]>('/api/words'),
+    create: (data: WordInput & { book_id?: string }) => fetchJson<Word>('/api/words', { method: 'POST', body: data }),
+    update: (id: string, data: Partial<WordInput>) => fetchJson<Word>(`/api/words/${id}`, { method: 'PUT', body: data }),
+    /** Hides the word; nothing is erased. */
+    delete: (id: string) => deleteJson(`/api/words/${id}`),
   },
 
   notes: {

@@ -120,3 +120,17 @@ export interface BookNote extends BookMarks {
   author: string;
   updated_at: string;
 }
+
+/** A word met in reading and not known. */
+export interface Word {
+  id: string;
+  word: string;
+  meaning: string | null;
+  /** null when it didn't come from a book, or the book's record is gone. */
+  book_id: string | null;
+  page: string | null;
+  /** The book's title, or "" when there isn't one. */
+  title: string;
+  created_at: string;
+  updated_at: string;
+}

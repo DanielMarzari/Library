@@ -328,6 +328,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
           author = COALESCE(NULLIF(author, ''), (SELECT author FROM books WHERE id = @id))
         WHERE book_id = @id
       `).run({ id });
+      db.prepare('UPDATE words SET source_title = (SELECT title FROM books WHERE id = @id) WHERE book_id = @id').run({ id });
       // The same for its note. Ticks with no note written say nothing without
       // the book, so those go.
       db.prepare("DELETE FROM book_notes WHERE book_id = ? AND trim(body) = ''").run(id);

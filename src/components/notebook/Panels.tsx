@@ -4,12 +4,14 @@ import { useState, type ReactNode } from "react";
 import { AppNav } from "@/components/AppNav";
 import { stopDictation } from "@/lib/useDictation";
 
-export type Panel = "notes" | "quotes";
+export type Panel = "notes" | "quotes" | "words";
+const PANELS: Panel[] = ["notes", "quotes", "words"];
 
 /**
- * Notes on the left, quotes on the right, each scrolling by itself. A phone
- * hasn't room for both, so there it's a switch between them. Both stay loaded
- * either way, so switching loses nothing half-written.
+ * Notes on the left, quotes on the right, words beside them, each scrolling by
+ * itself. A phone has room for one, so there it's a switch between the three; a
+ * tablet has room for two, so there words take turns with notes on the left.
+ * All of them stay loaded, so switching loses nothing half-written.
  */
 export function Panels({
   start,
@@ -17,6 +19,7 @@ export function Panels({
   above,
   notes,
   quotes,
+  words,
 }: {
   /** Which one a phone opens on. */
   start: Panel;
@@ -24,8 +27,10 @@ export function Panels({
   above: ReactNode;
   notes: ReactNode;
   quotes: ReactNode;
+  words: ReactNode;
 }) {
   const [panel, setPanel] = useState<Panel>(start);
+  const pane = "min-w-0 border-border-custom px-4 py-5 md:overflow-y-auto";
   return (
     <div className="flex min-h-screen flex-col md:h-dvh md:min-h-0">
       <header className="sticky top-0 z-30 border-b border-border-custom bg-background/80 backdrop-blur-md">
@@ -37,23 +42,29 @@ export function Panels({
       {/* Above the panels, so a list dropping out of it isn't covered by them. */}
       <div className="relative z-20 border-b border-border-custom px-4 py-4">
         {above}
-        <div className="mt-4 grid grid-cols-2 gap-1 rounded-lg bg-surface p-1 md:hidden">
-          {(["notes", "quotes"] as const).map(p => (
-            <button
-              key={p}
-              type="button"
-              aria-pressed={panel === p}
-              onClick={() => { stopDictation(); setPanel(p); }}
-              className={`rounded-md py-1.5 text-sm font-medium capitalize transition-colors ${panel === p ? "bg-emerald-600 text-white" : "text-muted hover:text-foreground"}`}
-            >
-              {p}
-            </button>
-          ))}
+        <div className="mt-4 grid grid-cols-3 gap-1 rounded-lg bg-surface p-1 md:grid-cols-2 lg:hidden">
+          {PANELS.map(p => {
+            const on = "bg-emerald-600 text-white", off = "text-muted hover:text-foreground";
+            // On a tablet, quotes are always showing, and with them notes unless words are.
+            const look = panel === p ? on : p === "notes" && panel === "quotes" ? `${off} md:bg-emerald-600 md:text-white` : off;
+            return (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={panel === p}
+                onClick={() => { stopDictation(); setPanel(p); }}
+                className={`rounded-md py-1.5 text-sm font-medium capitalize transition-colors ${look} ${p === "quotes" ? "md:hidden" : ""}`}
+              >
+                {p}
+              </button>
+            );
+          })}
         </div>
       </div>
-      <main className="flex-1 md:grid md:min-h-0 md:grid-cols-2 md:divide-x md:divide-border-custom">
-        <section aria-label="Notes" className={`${panel === "notes" ? "" : "hidden"} min-w-0 px-4 py-5 md:block md:overflow-y-auto lg:px-6`}>{notes}</section>
-        <section aria-label="Quotes" className={`${panel === "quotes" ? "" : "hidden"} min-w-0 px-4 py-5 md:block md:overflow-y-auto lg:px-6`}>{quotes}</section>
+      <main className="flex-1 md:grid md:min-h-0 md:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_20rem]">
+        <section aria-label="Notes" className={`${pane} ${panel === "notes" ? "" : "hidden"} ${panel === "words" ? "md:hidden" : "md:block"} md:order-1 lg:block`}>{notes}</section>
+        <section aria-label="Quotes" className={`${pane} md:border-l ${panel === "quotes" ? "" : "hidden"} md:order-2 md:block`}>{quotes}</section>
+        <section aria-label="Words" className={`${pane} lg:border-l ${panel === "words" ? "" : "hidden"} md:order-1 lg:order-3 lg:block`}>{words}</section>
       </main>
     </div>
   );
