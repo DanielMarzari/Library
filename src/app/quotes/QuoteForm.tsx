@@ -24,7 +24,7 @@ function readDraft(key?: string): QuoteInput {
  * Where a quote is typed or dictated, new or existing.
  *
  * Built for copying several out of one book in a sitting, so it asks for the
- * quote and its page and keeps the rest folded away. Saving clears the form for
+ * quote, its page and any tags, and folds the rest away. Saving clears the form for
  * the next one, and so does Enter from the page box or Cmd/Ctrl+Enter anywhere. With `draftKey`, whatever is half-typed is kept in this browser
  * until it's saved, because a long passage typed on a phone is the thing here
  * most worth not losing.
@@ -50,7 +50,7 @@ export function QuoteForm({
   const [q, setQ] = useState<QuoteInput>(() => initial ?? readDraft(draftKey));
   const [tagText, setTagText] = useState("");
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [more, setMore] = useState(() => q.tags.length > 0 || q.author !== "");
+  const [speaker, setSpeaker] = useState(() => q.author !== "");
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const dictated = useRef(false);
   const id = useId();
@@ -150,27 +150,11 @@ export function QuoteForm({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor={`${id}-page`} className="flex items-center gap-2 text-xs text-muted">
-          Page
-          <input id={`${id}-page`} value={q.page} onChange={e => set({ page: e.target.value })} autoComplete="off" className={`${inputCls} !w-24`} />
-        </label>
-        <button type="submit" disabled={!q.body.trim() || state === "saving"} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50">
-          {state === "saving" ? "Saving…" : submitLabel}
-        </button>
-        {onCancel && (
-          <button type="button" onClick={onCancel} className="rounded-lg px-3 py-2 text-sm text-muted hover:text-foreground">Cancel</button>
-        )}
-        <button type="button" aria-expanded={more} onClick={() => setMore(m => !m)} className="ml-auto py-2 text-xs text-muted hover:text-foreground">
-          {more ? "Less" : "More"}
-        </button>
-      </div>
-      <p aria-live="polite" className="text-xs empty:hidden">
-        {state === "saved" && <span className="text-emerald-500">Saved. Ready for the next one.</span>}
-        {state === "error" && <span className="text-red-400">That didn&apos;t save. Your text is still here; try again.</span>}
-      </p>
-
-      {more && <>
+      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3">
+        <div>
+          <label htmlFor={`${id}-page`} className="mb-1 block text-xs text-muted">Page</label>
+          <input id={`${id}-page`} value={q.page} onChange={e => set({ page: e.target.value })} autoComplete="off" className={inputCls} />
+        </div>
         <div>
           <label htmlFor={`${id}-tags`} className="mb-1 block text-xs text-muted">Tags</label>
           <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border-custom bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-emerald-600">
@@ -218,12 +202,30 @@ export function QuoteForm({
             </div>
           )}
         </div>
-
-      <div>
-        <label htmlFor={`${id}-author`} className="mb-1 block text-xs text-muted">Who said it, if not {bookAuthor || "the author"}</label>
-        <input id={`${id}-author`} value={q.author} onChange={e => set({ author: e.target.value })} autoComplete="off" className={inputCls} />
       </div>
-      </>}
+
+      {speaker && (
+        <div>
+          <label htmlFor={`${id}-author`} className="mb-1 block text-xs text-muted">Who said it, if not {bookAuthor || "the author"}</label>
+          <input id={`${id}-author`} value={q.author} onChange={e => set({ author: e.target.value })} autoComplete="off" className={inputCls} />
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={!q.body.trim() || state === "saving"} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50">
+          {state === "saving" ? "Saving…" : submitLabel}
+        </button>
+        {onCancel && (
+          <button type="button" onClick={onCancel} className="rounded-lg px-3 py-2 text-sm text-muted hover:text-foreground">Cancel</button>
+        )}
+        <button type="button" aria-expanded={speaker} onClick={() => setSpeaker(x => !x)} className="ml-auto py-2 text-xs text-muted hover:text-foreground">
+          Someone else said it
+        </button>
+      </div>
+      <p aria-live="polite" className="text-xs empty:hidden">
+        {state === "saved" && <span className="text-emerald-500">Saved. Ready for the next one.</span>}
+        {state === "error" && <span className="text-red-400">That didn&apos;t save. Your text is still here; try again.</span>}
+      </p>
     </form>
   );
 }
