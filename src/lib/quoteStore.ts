@@ -15,7 +15,7 @@ function parseTags(raw: string | null): string[] {
 }
 
 const SELECT = `
-  SELECT v.id, v.book_id, v.body, v.page, v.note, v.tags, v.author, v.title,
+  SELECT v.id, v.book_id, v.body, v.page, v.tags, v.author, v.title,
          q.author AS author_override, v.created_at, v.updated_at
   FROM quotes_with_books v JOIN quotes q ON q.id = v.id
   WHERE v.deleted_at IS NULL`;

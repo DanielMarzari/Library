@@ -29,12 +29,12 @@ export async function POST(request: NextRequest) {
     const now = new Date().toISOString();
 
     db.prepare(`
-      INSERT INTO quotes (id, book_id, body, page, author, note, tags, source_title, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO quotes (id, book_id, body, page, author, tags, source_title, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, book.id, body, cleanText(b.page, 100),
       author === book.author ? null : author,
-      cleanText(b.note, 20_000), JSON.stringify(cleanTags(b.tags)), book.title, now, now
+      JSON.stringify(cleanTags(b.tags)), book.title, now, now
     );
 
     return NextResponse.json(getQuote(id));

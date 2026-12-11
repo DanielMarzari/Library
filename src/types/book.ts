@@ -93,7 +93,6 @@ export interface Quote {
   body: string;
   /** Free text: "176", "176-78", "xii", "ch. 3". */
   page: string | null;
-  note: string | null;
   tags: string[];
   /** Whoever wrote these words: the book's author unless said otherwise. */
   author: string;

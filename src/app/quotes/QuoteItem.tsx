@@ -49,7 +49,7 @@ export function QuoteItem({
     return (
       <div className="rounded-xl border border-border-custom bg-surface p-4">
         <QuoteForm
-          initial={{ body: quote.body, page: quote.page ?? "", author: quote.author_override ?? "", note: quote.note ?? "", tags: quote.tags }}
+          initial={{ body: quote.body, page: quote.page ?? "", author: quote.author_override ?? "", tags: quote.tags }}
           bookAuthor={quote.author_override ? undefined : quote.author}
           suggestions={suggestions}
           submitLabel="Save"
@@ -65,7 +65,6 @@ export function QuoteItem({
   return (
     <figure className="border-l-2 border-emerald-600 py-0.5 pl-4">
       <blockquote className="whitespace-pre-line break-words text-[15px] leading-relaxed text-foreground">{quote.body}</blockquote>
-      {quote.note && <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted">{quote.note}</p>}
       <figcaption className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         {where && <span>{where}</span>}
         {quote.tags.map(t =>

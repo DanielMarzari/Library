@@ -333,7 +333,6 @@ function ensureAllTables(db: Database.Database) {
       body TEXT NOT NULL,
       page TEXT,
       author TEXT,
-      note TEXT,
       tags TEXT NOT NULL DEFAULT '[]',
       source_title TEXT,
       created_at TEXT NOT NULL,
@@ -347,10 +346,13 @@ function ensureAllTables(db: Database.Database) {
   // not from the table, so the table can change shape behind it. Keep these
   // column names; adding to the end is safe. (See the note above `books`.)
   //
+  // `note` is always NULL: quotes have none. The column stays because the
+  // Bible workspace selects it by name and would fail without it.
+  //
   // It is rebuilt whenever the definition below differs from the stored one.
   const quoteView = `CREATE VIEW quotes_with_books AS
     SELECT
-      q.id, q.body, q.page, q.note, q.tags,
+      q.id, q.body, q.page, NULL AS note, q.tags,
       COALESCE(NULLIF(q.author, ''), b.author, '') AS author,
       COALESCE(b.title, q.source_title, '') AS title,
       q.book_id, b.author AS book_author, b.isbn, b.volume, b.item_type,

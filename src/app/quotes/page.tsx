@@ -38,7 +38,7 @@ export default function QuotesPage() {
     // most recently quoted.
     for (const q of quotes ?? []) {
       if (key && !q.tags.some(t => topicKey(t) === key)) continue;
-      if (term && ![q.body, q.note, q.title, q.author, q.tags.join(" ")].join(" ").toLowerCase().includes(term)) continue;
+      if (term && ![q.body, q.title, q.author, q.tags.join(" ")].join(" ").toLowerCase().includes(term)) continue;
       const g = q.book_id ?? `gone:${q.title}`;
       if (!out.has(g)) out.set(g, []);
       out.get(g)!.push(q);

@@ -20,7 +20,6 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
     }
     if ('page' in b) set.push(['page', cleanText(b.page, 100)]);
     if ('author' in b) set.push(['author', cleanText(b.author, 300)]);
-    if ('note' in b) set.push(['note', cleanText(b.note, 20_000)]);
     if ('tags' in b) set.push(['tags', JSON.stringify(cleanTags(b.tags))]);
 
     if (set.length > 0) {

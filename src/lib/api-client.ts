@@ -141,7 +141,6 @@ export interface QuoteInput {
   page: string;
   /** Blank when it is simply the book's author. */
   author: string;
-  note: string;
   tags: string[];
 }
 
