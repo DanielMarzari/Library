@@ -2,11 +2,12 @@
 
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import Link from "next/link";
+import { BookMarks, marksDone } from "@/components/BookMarks";
 import { addTopic as addTopicTo } from "@/lib/topics";
 import { api, ApiError } from "@/lib/api-client";
 import { observedPace, hoursLeft, formatHours, type TierStat } from "@/lib/readingPace";
 import { GoalChips } from "@/components/GoalChips";
-import { Book, ReadingUpdate, Density, ReadingMode } from "@/types/book";
+import { Book, BookNote, ReadingUpdate, Density, ReadingMode } from "@/types/book";
 import { coverageOf, readableRange, describeIslands } from "@/lib/coverage";
 import { enrichBook, searchBooks } from "@/lib/bookLookup";
 import { coverSrc, safeCoverUrl } from "@/lib/coverUrl";
@@ -128,9 +129,11 @@ export function BookDetail({ book, onClose, onUpdated, onDeleted, recentSources 
 
   const [updates, setUpdates] = useState<ReadingUpdate[]>([]);
   const [quoteCount, setQuoteCount] = useState(0);
+  const [note, setNote] = useState<BookNote | null>(null);
   useEffect(() => {
     let ignore = false;
     api.quotes.list(book.id).then(q => { if (!ignore) setQuoteCount(q.length); }).catch(() => {});
+    api.notes.forBook(book.id).then(n => { if (!ignore) setNote(n); }).catch(() => {});
     return () => { ignore = true; };
   }, [book.id]);
   // Library-wide pace-per-density calibration, used only to estimate books that
@@ -858,22 +861,31 @@ export function BookDetail({ book, onClose, onUpdated, onDeleted, recentSources 
             )}
           </div>
 
-          {/* Quotes live on their own page; this says how many and goes there. */}
+          {/* Quotes and notes live on their own pages; this goes there. */}
           <div>
-            <label className="block text-xs text-muted mb-2">Quotes</label>
-            <Link
-              href={`/quotes/${book.id}`}
-              onClick={() => {
-                // Don't leave an edit waiting on the autosave timer.
-                if (!saveTimeoutRef.current) return;
-                clearTimeout(saveTimeoutRef.current);
-                saveTimeoutRef.current = null;
-                void doSave();
-              }}
-              className="inline-block px-2.5 py-1 rounded-full text-xs font-medium bg-surface-2 text-muted hover:text-foreground transition-colors"
-            >
-              {quoteCount ? `${quoteCount} saved` : "+ Quote"}
-            </Link>
+            <label className="block text-xs text-muted mb-2">Quotes and notes</label>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {[
+                { href: `/quotes/${book.id}`, label: quoteCount ? `${quoteCount} ${quoteCount === 1 ? "quote" : "quotes"}` : "+ Quote" },
+                { href: `/notes/${book.id}`, label: note?.body.trim() ? "Your note" : "+ Note" },
+              ].map(({ href, label }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => {
+                    // Don't leave an edit waiting on the autosave timer.
+                    if (!saveTimeoutRef.current) return;
+                    clearTimeout(saveTimeoutRef.current);
+                    saveTimeoutRef.current = null;
+                    void doSave();
+                  }}
+                  className="inline-block px-2.5 py-1 rounded-full text-xs font-medium bg-surface-2 text-muted hover:text-foreground transition-colors"
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
+            {(status === "read" || marksDone(note) > 0) && <BookMarks bookId={book.id} marks={note} onChange={setNote} />}
           </div>
 
           {/* Learning goals — 76 goals and 747 memberships existed with no way to

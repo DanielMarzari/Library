@@ -102,3 +102,21 @@ export interface Quote {
   created_at: string;
   updated_at: string;
 }
+
+/** The things ticked off once a book is finished with. Each is the date, or null. */
+export interface BookMarks {
+  summarized_at: string | null;
+  quotes_done_at: string | null;
+  references_done_at: string | null;
+}
+
+/** What was made of a book: a note on it, and how far it has been worked through. */
+export interface BookNote extends BookMarks {
+  id: string;
+  /** null once the book's record has been deleted; a written note stays. */
+  book_id: string | null;
+  body: string;
+  title: string;
+  author: string;
+  updated_at: string;
+}

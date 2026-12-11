@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { api } from "@/lib/api-client";
 import { coverSrc } from "@/lib/coverUrl";
 import { byPage, withoutItalics } from "@/lib/quotes";
 import { topicKey } from "@/lib/topics";
 import type { Book, Quote } from "@/types/book";
 import { AppNav } from "@/components/AppNav";
+import { BookPicker } from "@/components/BookPicker";
 import { QuoteItem, tagSuggestions } from "./QuoteItem";
 
 /** Every quote, gathered under the book it came from. */
@@ -29,6 +29,10 @@ export default function QuotesPage() {
 
   const byId = useMemo(() => new Map(books.map(b => [b.id, b])), [books]);
   const suggestions = useMemo(() => tagSuggestions(quotes ?? []), [quotes]);
+  const lately = useMemo(
+    () => books.filter(b => b.last_read_at).sort((a, b) => b.last_read_at!.localeCompare(a.last_read_at!)).slice(0, 5),
+    [books]
+  );
 
   const groups = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -70,7 +74,17 @@ export default function QuotesPage() {
           </div>
         ) : (
           <>
-            <BookPicker books={books} quotes={quotes} />
+            <BookPicker
+              books={books}
+              label="Add quotes from a book"
+              suggestedLabel="Lately read"
+              suggested={lately}
+              href={id => `/quotes/${id}`}
+              badge={id => {
+                const n = quotes.filter(q => q.book_id === id).length;
+                return n ? `${n} ${n === 1 ? "quote" : "quotes"}` : "";
+              }}
+            />
 
             {quotes.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted">No quotes yet. Choose a book above to add the first.</p>
@@ -145,76 +159,5 @@ export default function QuotesPage() {
         )}
       </main>
     </div>
-  );
-}
-
-/**
- * Choose what to quote from. Before anything is typed it offers the books
- * already quoted and then the ones lately read, which is nearly always the
- * answer.
- */
-function BookPicker({ books, quotes }: { books: Book[]; quotes: Quote[] }) {
-  const router = useRouter();
-  const [text, setText] = useState("");
-
-  const counts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const q of quotes) if (q.book_id) m.set(q.book_id, (m.get(q.book_id) ?? 0) + 1);
-    return m;
-  }, [quotes]);
-
-  const hits = useMemo(() => {
-    const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-    if (words.length === 0) {
-      return books
-        .filter(b => b.last_read_at)
-        .sort((a, b) => (b.last_read_at ?? "").localeCompare(a.last_read_at ?? ""))
-        .slice(0, 5);
-    }
-    const first = (b: Book) => (b.title.toLowerCase().startsWith(words.join(" ")) ? 0 : 1);
-    return books
-      .filter(b => {
-        const hay = `${b.title} ${b.author}`.toLowerCase();
-        return words.every(w => hay.includes(w));
-      })
-      .sort((a, b) => first(a) - first(b) || (b.last_read_at ?? "").localeCompare(a.last_read_at ?? "") || a.title.localeCompare(b.title))
-      .slice(0, 8);
-  }, [books, text]);
-
-  const searching = text.trim() !== "";
-  return (
-    <section className="rounded-xl border border-border-custom bg-surface p-4">
-      <form onSubmit={e => { e.preventDefault(); if (searching && hits[0]) router.push(`/quotes/${hits[0].id}`); }}>
-        <label htmlFor="quote-book" className="mb-1.5 block text-sm font-semibold text-foreground">Add quotes from a book</label>
-        <input
-          id="quote-book"
-          type="search"
-          value={text}
-          onChange={e => setText(e.target.value)}
-          placeholder="Title or author"
-          autoComplete="off"
-          className="w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
-        />
-      </form>
-      {!searching && hits.length > 0 && <p className="mt-3 text-xs text-muted">Lately read</p>}
-      {searching && hits.length === 0 && <p className="mt-3 text-sm text-muted">Nothing in your library matches that.</p>}
-      {hits.length > 0 && (
-        <ul className="-mx-2 mt-1">
-          {hits.map(b => (
-            <li key={b.id}>
-              <Link href={`/quotes/${b.id}`} className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-surface-2">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-foreground">{b.title}{b.volume ? `, ${b.volume}` : ""}</span>
-                  <span className="block truncate text-xs text-muted">{b.author}</span>
-                </span>
-                {counts.has(b.id) && (
-                  <span className="shrink-0 text-xs text-muted-2">{counts.get(b.id)} {counts.get(b.id) === 1 ? "quote" : "quotes"}</span>
-                )}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

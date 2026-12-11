@@ -2,38 +2,13 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import type { QuoteInput } from "@/lib/api-client";
-import { toggleItalics } from "@/lib/quotes";
 import { addTopic, topicKey } from "@/lib/topics";
-import { useDictation } from "@/lib/useDictation";
+import { WritingBox } from "@/components/WritingBox";
 
 const inputCls =
   "w-full rounded-lg border border-border-custom bg-background px-3 py-2 text-base sm:text-sm text-foreground placeholder:text-muted-2 focus:outline-none focus:ring-2 focus:ring-emerald-600";
 
 const EMPTY: QuoteInput = { body: "", page: "", author: "", tags: [] };
-
-/** Replaces part of a text box the way typing would, so Cmd+Z can undo it. */
-function replaceRange(el: HTMLTextAreaElement, from: number, to: number, text: string) {
-  el.focus();
-  el.setSelectionRange(from, to);
-  if (document.execCommand("insertText", false, text)) return;
-  el.setRangeText(text, from, to, "end");
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-function italicise(el: HTMLTextAreaElement) {
-  let { selectionStart: from, selectionEnd: to } = el;
-  const v = el.value;
-  if (from === to) {
-    replaceRange(el, from, to, "**");
-    el.setSelectionRange(from + 1, from + 1);
-    return;
-  }
-  // Selecting just the words of something in italics should take them off.
-  if (v[from - 1] === "*" && v[to] === "*") { from--; to++; }
-  const next = toggleItalics(v.slice(from, to));
-  replaceRange(el, from, to, next);
-  el.setSelectionRange(from, from + next.length);
-}
 
 function readDraft(key?: string): QuoteInput {
   if (!key) return EMPTY;
@@ -85,8 +60,6 @@ export function QuoteForm({
     if (state !== "saving") setState("idle");
   };
 
-  const mic = useDictation(body => { dictated.current = true; set({ body }); });
-
   useEffect(() => {
     if (!draftKey) return;
     try {
@@ -104,7 +77,6 @@ export function QuoteForm({
     const tags = withTyped(q.tags, tagText);
     const next = { ...q, tags };
     if (!next.body.trim() || state === "saving") return;
-    mic.cancel();
     setState("saving");
     try {
       await onSubmit(next);
@@ -134,72 +106,15 @@ export function QuoteForm({
       }}
       className="space-y-3"
     >
-      <div>
-        <div className="mb-1.5 flex items-center justify-between gap-3">
-          <label htmlFor={`${id}-body`} className="text-xs text-muted">Quote</label>
-          <div className="flex items-center gap-2">
-          <button
-            type="button"
-            title="Italic (Cmd+I)"
-            aria-label="Italic"
-            // Pressing a button takes the selection away unless it's stopped from taking focus.
-            onMouseDown={e => e.preventDefault()}
-            onClick={() => bodyRef.current && italicise(bodyRef.current)}
-            className="h-8 w-9 rounded-full bg-surface-2 font-serif text-base italic text-foreground transition-colors hover:bg-border-custom"
-          >
-            I
-          </button>
-          {mic.supported && (
-            <button
-              type="button"
-              aria-pressed={mic.listening}
-              onClick={() => (mic.listening ? mic.stop() : mic.start(q.body))}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${mic.listening ? "bg-red-600 text-white hover:bg-red-500" : "bg-surface-2 text-foreground hover:bg-border-custom"}`}
-            >
-              <svg viewBox="0 0 24 24" className={`h-4 w-4 ${mic.listening ? "animate-pulse" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="9" y="2" width="6" height="12" rx="3" />
-                <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
-              </svg>
-              {mic.listening ? "Stop" : "Dictate"}
-            </button>
-          )}
-          </div>
-        </div>
-        <textarea
-          id={`${id}-body`}
-          ref={bodyRef}
-          value={q.body}
-          onChange={e => {
-            // Typing takes over, so the recogniser can't write over a correction.
-            mic.cancel();
-            dictated.current = false;
-            const el = e.target, at = el.selectionStart;
-            const typing = !/^(delete|history)/.test((e.nativeEvent as InputEvent).inputType ?? "");
-            if (typing && /(--|\u2014-)$/.test(el.value.slice(0, at)) && !/---$/.test(el.value.slice(0, at))) {
-              // This is an edit of its own, so it comes back through here.
-              replaceRange(el, at - 2, at, "\u2014");
-              return;
-            }
-            set({ body: el.value });
-          }}
-          onKeyDown={e => {
-            if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
-              e.preventDefault();
-              italicise(e.currentTarget);
-            }
-          }}
-          rows={4}
-          autoFocus={!!onCancel}
-          className={`${inputCls} field-sizing-content min-h-28 max-h-[60vh] leading-relaxed`}
-        />
-        <p aria-live="polite" className="text-xs empty:hidden">
-          {mic.problem ? (
-            <span className="mt-1.5 block text-red-400">{mic.problem}</span>
-          ) : mic.listening ? (
-            <span className="mt-1.5 block text-muted">Listening. Say punctuation out loud: comma, period, open quote, close quote, new paragraph.</span>
-          ) : null}
-        </p>
-      </div>
+      <WritingBox
+        label="Quote"
+        value={q.body}
+        onChange={(body, spoken) => { dictated.current = spoken; set({ body }); }}
+        busy={state === "saving"}
+        autoFocus={!!onCancel}
+        boxRef={bodyRef}
+        className="min-h-28 max-h-[60vh]"
+      />
 
       <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3">
         <div>

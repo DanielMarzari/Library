@@ -77,6 +77,7 @@ export function AppNav({ extras }: { extras?: React.ReactNode }) {
           {item("/", "Home shelf")}
           {item("/articles", "Articles")}
           {item("/quotes", "Quotes")}
+          {item("/notes", "Notes")}
 
           <div className="border-t border-border-custom my-1.5" />
           <p className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-muted-2 font-semibold">Tracking</p>

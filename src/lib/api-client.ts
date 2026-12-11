@@ -1,6 +1,6 @@
 'use client';
 
-import { Book, Quote, ReadingUpdate, Density } from '@/types/book';
+import { Book, BookMarks, BookNote, Quote, ReadingUpdate, Density } from '@/types/book';
 import type { TierStat } from '@/lib/readingPace';
 
 export interface NextBook {
@@ -341,6 +341,15 @@ export const api = {
       fetchJson<Quote>(`/api/quotes/${id}`, { method: 'PUT', body: data }),
     /** Hides the quote; nothing is erased. */
     delete: (id: string) => deleteJson(`/api/quotes/${id}`),
+  },
+
+  notes: {
+    list: () => fetchJson<BookNote[]>('/api/notes'),
+    /** null when nothing has been written or ticked for this book. */
+    forBook: async (bookId: string): Promise<BookNote | null> =>
+      (await fetchJson<BookNote[]>(`/api/notes?book_id=${encodeURIComponent(bookId)}`))[0] ?? null,
+    save: (bookId: string, data: { body?: string } & { [K in keyof BookMarks]?: boolean }) =>
+      fetchJson<BookNote>(`/api/notes/${bookId}`, { method: 'PUT', body: data }),
   },
 
   /** Pairs the duplicate check was told are different books. */

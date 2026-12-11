@@ -7,8 +7,9 @@ import { api } from "@/lib/api-client";
 import { coverSrc } from "@/lib/coverUrl";
 import { byPage } from "@/lib/quotes";
 import { dedupeTopics } from "@/lib/topics";
-import type { Book, Quote } from "@/types/book";
+import type { Book, BookNote, Quote } from "@/types/book";
 import { AppNav } from "@/components/AppNav";
+import { BookMarks } from "@/components/BookMarks";
 import { QuoteForm } from "../QuoteForm";
 import { QuoteItem, tagSuggestions } from "../QuoteItem";
 
@@ -17,12 +18,13 @@ export default function BookQuotesPage() {
   const { bookId } = useParams<{ bookId: string }>();
   const [book, setBook] = useState<Book | null>(null);
   const [all, setAll] = useState<Quote[]>([]);
+  const [note, setNote] = useState<BookNote | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
     let ignore = false;
-    Promise.all([api.books.get(bookId), api.quotes.list()])
-      .then(([b, q]) => { if (!ignore) { setBook(b); setAll(q || []); setState("ready"); } })
+    Promise.all([api.books.get(bookId), api.quotes.list(), api.notes.forBook(bookId)])
+      .then(([b, q, n]) => { if (!ignore) { setBook(b); setAll(q || []); setNote(n); setState("ready"); } })
       .catch(error => { console.error("Error loading book quotes:", error); if (!ignore) setState("failed"); });
     return () => { ignore = true; };
   }, [bookId]);
@@ -62,9 +64,14 @@ export default function BookQuotesPage() {
                 <h1 className="text-xl font-bold leading-tight tracking-tight text-foreground">{book.title}</h1>
                 <p className="mt-1 text-sm text-muted">{book.author}</p>
                 {(book.volume || book.journal) && <p className="mt-0.5 text-xs text-muted-2">{[book.journal, book.volume].filter(Boolean).join(", ")}</p>}
-                <Link href={`/?open=${book.id}`} className="mt-2 inline-block text-xs text-emerald-500 hover:text-emerald-400">Open in your library</Link>
+                <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                  <Link href={`/notes/${book.id}`} className="text-xs text-emerald-500 hover:text-emerald-400">{note?.body.trim() ? "Your note" : "Add a note"}</Link>
+                  <Link href={`/?open=${book.id}`} className="text-xs text-emerald-500 hover:text-emerald-400">Open in your library</Link>
+                </p>
               </div>
             </div>
+
+            <BookMarks bookId={book.id} marks={note} onChange={setNote} />
 
             <section className="rounded-xl border border-border-custom bg-surface p-4 sm:p-5">
               <QuoteForm

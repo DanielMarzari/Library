@@ -621,8 +621,8 @@ export default function Home() {
 
             {/* Filter pills */}
             {headerTab === "filter" && (
-              <div className="space-y-2">
-                <div className="flex gap-1.5 overflow-x-auto pb-1">
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
                   {filterButtons.map((f) => {
                     // "Read" button has 3 states: all → read → exclude_read → all
                     const isActive = filter === f.value || (f.value === "read" && filter === "exclude_read");
@@ -685,7 +685,7 @@ export default function Home() {
 
             {/* Sort pills */}
             {headerTab === "sort" && (
-              <div className="flex gap-1.5 overflow-x-auto pb-1">
+              <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
                 {sortButtons.map((s) => (
                   <button
                     key={s.value}

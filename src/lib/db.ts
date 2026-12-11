@@ -342,6 +342,24 @@ function ensureAllTables(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_quotes_book ON quotes(book_id);
   `);
 
+  // What Dan makes of a book once he's read it: one note a book, and three
+  // things he ticks off as he finishes with it. Each tick is the date it was
+  // made, NULL until then. A written note outlives its book, as a quote does.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS book_notes (
+      id TEXT PRIMARY KEY,
+      book_id TEXT UNIQUE REFERENCES books(id) ON DELETE SET NULL,
+      body TEXT NOT NULL DEFAULT '',
+      summarized_at TEXT,
+      quotes_done_at TEXT,
+      references_done_at TEXT,
+      source_title TEXT,
+      source_author TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
   // What other apps read. The Bible workspace should SELECT from this view and
   // not from the table, so the table can change shape behind it. Keep these
   // column names; adding to the end is safe. (See the note above `books`.)

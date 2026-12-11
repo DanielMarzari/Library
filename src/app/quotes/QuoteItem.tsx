@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api-client";
-import { italicParts, pageLabel, quoteToCopy } from "@/lib/quotes";
+import { pageLabel, quoteToCopy } from "@/lib/quotes";
 import type { Quote } from "@/types/book";
+import { Italics } from "@/components/Italics";
 import { QuoteForm } from "./QuoteForm";
 
 /** One saved quote, editable in place. The book it's from is named by whatever lists it. */
@@ -70,7 +71,7 @@ export function QuoteItem({
   return (
     <figure className="border-l-2 border-emerald-600 py-0.5 pl-4">
       <blockquote className="whitespace-pre-line break-words text-[15px] leading-relaxed text-foreground">
-        {italicParts(quote.body).map((p, i) => (p.italic ? <em key={i}>{p.text}</em> : p.text))}
+        <Italics>{quote.body}</Italics>
       </blockquote>
       <figcaption className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         {where && <span>{where}</span>}
